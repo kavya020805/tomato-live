@@ -2,15 +2,11 @@ import { randomBytes } from 'node:crypto';
 import { Type, type Static } from '@sinclair/typebox';
 import type { FastifyInstance } from 'fastify';
 import type { Kysely } from 'kysely';
+import type { DatabaseTables } from '../db/database.ts';
 import { errorResponse, sendError } from '../http-errors.ts';
 import { findActor } from './actors.ts';
 import { authenticate, issueToken, requireOwner } from './auth.ts';
-import {
-  actorSchema,
-  safeActor,
-  uuidSchema,
-  type IdentityTables,
-} from './model.ts';
+import { actorSchema, safeActor, uuidSchema } from './model.ts';
 import {
   hashPassword,
   maxPasswordLength,
@@ -46,7 +42,7 @@ const actor = {
 };
 
 async function verifyAccount(
-  db: Kysely<IdentityTables>,
+  db: Kysely<DatabaseTables>,
   { login, password }: Static<typeof loginBody>,
   dummyHash: string,
 ) {
@@ -68,7 +64,7 @@ async function verifyAccount(
 
 export async function registerIdentityRoutes(
   app: FastifyInstance,
-  db: Kysely<IdentityTables>,
+  db: Kysely<DatabaseTables>,
 ) {
   const auth = authenticate(db);
   const dummyHash = await hashPassword(randomBytes(32));

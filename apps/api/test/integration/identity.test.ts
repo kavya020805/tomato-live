@@ -118,7 +118,7 @@ describe('Phase 1 identity with real PostgreSQL and PostGIS', () => {
     if (upgraded.error) throw upgraded.error;
     migrationNames = [
       first.results?.[0]?.migrationName,
-      upgraded.results?.[0]?.migrationName,
+      ...(upgraded.results ?? []).map((result) => result.migrationName),
     ];
 
     expect(await seedDemoAccounts(db, demo)).toBe(4);
@@ -170,7 +170,11 @@ describe('Phase 1 identity with real PostgreSQL and PostGIS', () => {
   }
 
   it('upgrades a Phase 0 database, reruns cleanly, and persists the four demo roles once', async () => {
-    expect(migrationNames).toEqual(['0001_postgis', '0002_identity']);
+    expect(migrationNames).toEqual([
+      '0001_postgis',
+      '0002_identity',
+      '0003_orders',
+    ]);
     expect(await migrateToLatest(db)).toEqual({ results: [] });
     const replacement = Object.fromEntries(
       roles.map((role) => [

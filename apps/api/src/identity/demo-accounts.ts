@@ -2,11 +2,12 @@ import { randomUUID } from 'node:crypto';
 import { sql, type Kysely } from 'kysely';
 import { ConfigError } from '../config.ts';
 import { insertActors, type NewActor } from './actors.ts';
-import { roles, type IdentityTables } from './model.ts';
+import type { DatabaseTables } from '../db/database.ts';
+import { roles } from './model.ts';
 import { hashPassword, maxPasswordLength } from './passwords.ts';
 
 export async function seedDemoAccounts(
-  db: Kysely<IdentityTables>,
+  db: Kysely<DatabaseTables>,
   env: NodeJS.ProcessEnv,
 ) {
   if (env.NODE_ENV === 'production') {
@@ -53,7 +54,7 @@ export async function seedDemoAccounts(
       bearingRadians: 0,
     };
     const actors: NewActor[] = [];
-    const credentials: IdentityTables['auth_credentials'][] = [];
+    const credentials: DatabaseTables['auth_credentials'][] = [];
 
     for (const account of accounts) {
       const prior = existing.find(

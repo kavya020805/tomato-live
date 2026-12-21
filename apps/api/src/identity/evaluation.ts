@@ -5,7 +5,8 @@ import type { Kysely } from 'kysely';
 import { errorResponse, sendError } from '../http-errors.ts';
 import { insertActors, type NewActor } from './actors.ts';
 import { issueToken } from './auth.ts';
-import { maxRiderCapacity, uuidSchema, type IdentityTables } from './model.ts';
+import type { DatabaseTables } from '../db/database.ts';
+import { maxRiderCapacity, uuidSchema } from './model.ts';
 
 const maxTotal = 1_000;
 const body = Type.Object(
@@ -46,7 +47,7 @@ const provisioned = Type.Object({
 });
 
 export function provisionActors(
-  db: Kysely<IdentityTables>,
+  db: Kysely<DatabaseTables>,
   input: Static<typeof body>,
   sign: (actor: Pick<NewActor, 'id' | 'role'>) => string,
   random = Math.random,
@@ -93,7 +94,7 @@ export function provisionActors(
 
 export function registerEvaluationRoute(
   app: FastifyInstance,
-  db: Kysely<IdentityTables>,
+  db: Kysely<DatabaseTables>,
 ) {
   app.post<{ Body: Static<typeof body> }>(
     '/api/eval/actors',

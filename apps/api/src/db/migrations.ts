@@ -1,7 +1,8 @@
 import { type Kysely, sql } from 'kysely';
 import { Migrator, type MigrationProvider } from 'kysely/migration';
-import type { IdentityTables } from '../identity/model.ts';
+import type { DatabaseTables } from './database.ts';
 import * as identity from './0002-identity.ts';
+import * as orders from './0003-orders.ts';
 
 const provider: MigrationProvider = {
   async getMigrations() {
@@ -12,14 +13,15 @@ const provider: MigrationProvider = {
         },
       },
       '0002_identity': identity,
+      '0003_orders': orders,
     };
   },
 };
 
-export function createMigrator(db: Kysely<IdentityTables>) {
+export function createMigrator(db: Kysely<DatabaseTables>) {
   return new Migrator({ db, provider });
 }
 
-export function migrateToLatest(db: Kysely<IdentityTables>) {
+export function migrateToLatest(db: Kysely<DatabaseTables>) {
   return createMigrator(db).migrateToLatest();
 }

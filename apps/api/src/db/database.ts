@@ -2,6 +2,9 @@ import { Kysely, PostgresDialect, sql } from 'kysely';
 import { Pool } from 'pg';
 import type { FastifyBaseLogger } from 'fastify';
 import type { IdentityTables } from '../identity/model.ts';
+import type { OrderTables } from '../orders/model.ts';
+
+export type DatabaseTables = IdentityTables & OrderTables;
 
 export function openDatabase(
   connectionString: string,
@@ -22,11 +25,11 @@ export function openDatabase(
     log.warn({ err }, 'Idle database connection failed'),
   );
 
-  return new Kysely<IdentityTables>({ dialect: new PostgresDialect({ pool }) });
+  return new Kysely<DatabaseTables>({ dialect: new PostgresDialect({ pool }) });
 }
 
 export interface AppDatabase {
-  db: Kysely<IdentityTables>;
+  db: Kysely<DatabaseTables>;
   check(): Promise<boolean>;
   close(): Promise<void>;
 }

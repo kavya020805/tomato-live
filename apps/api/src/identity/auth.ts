@@ -2,9 +2,10 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { FastifyJWTOptions, JWT } from '@fastify/jwt';
 import type { Kysely } from 'kysely';
 import type { AppConfig } from '../config.ts';
+import type { DatabaseTables } from '../db/database.ts';
 import { sendError } from '../http-errors.ts';
 import { findActor } from './actors.ts';
-import { roles, type Actor, type IdentityTables, type Role } from './model.ts';
+import { roles, type Actor, type Role } from './model.ts';
 
 export const issuer = 'tomato-live';
 export const audience = 'tomato-live-api';
@@ -76,7 +77,7 @@ function forbidden(reply: FastifyReply) {
   return sendError(reply, 403, 'FORBIDDEN', 'Access is forbidden.');
 }
 
-export function authenticate(db: Kysely<IdentityTables>) {
+export function authenticate(db: Kysely<DatabaseTables>) {
   return async (request: FastifyRequest, reply: FastifyReply) => {
     reply.header('cache-control', 'no-store');
     let claims: object;

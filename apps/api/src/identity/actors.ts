@@ -1,5 +1,5 @@
 import { sql, type Kysely, type Transaction } from 'kysely';
-import type { IdentityTables } from './model.ts';
+import type { DatabaseTables } from '../db/database.ts';
 
 export interface Coordinates {
   lat: number;
@@ -24,7 +24,7 @@ export type NewActor = { id: string; eval_batch_id: string | null } & (
 
 export const actorColumns = ['id', 'role', 'active', 'created_at'] as const;
 
-export function findActor(db: Kysely<IdentityTables>, id: string) {
+export function findActor(db: Kysely<DatabaseTables>, id: string) {
   return db
     .selectFrom('actors')
     .select(actorColumns)
@@ -39,7 +39,7 @@ function project({ origin, meters, bearingRadians }: Placement) {
 
 // Callers supply a transaction so a profile failure cannot leave a usable actor.
 export async function insertActors(
-  tx: Transaction<IdentityTables>,
+  tx: Transaction<DatabaseTables>,
   actors: NewActor[],
 ) {
   await tx
