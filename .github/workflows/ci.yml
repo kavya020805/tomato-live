@@ -36,3 +36,7 @@ jobs:
         run: pnpm test:integration
       - name: Build
         run: pnpm build
+      - name: Test signed HTTP payments in the production image
+        run: |
+          docker build -t tomato-live-api:smoke .
+          pnpm payment:smoke
