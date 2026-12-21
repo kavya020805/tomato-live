@@ -1,0 +1,30 @@
+{
+  "name": "tomato-live",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.34.10",
+  "engines": {
+    "node": ">=24.24.0 <25"
+  },
+  "scripts": {
+    "dev": "node --env-file-if-exists=.env --watch apps/api/src/server.ts",
+    "build": "tsc -p apps/api/tsconfig.build.json",
+    "start": "node --env-file-if-exists=.env apps/api/dist/server.js",
+    "db:migrate": "node --env-file-if-exists=.env apps/api/src/db/migrate.ts",
+    "lint": "eslint .",
+    "format:check": "prettier --check .",
+    "typecheck": "tsc -p apps/api/tsconfig.json",
+    "test": "vitest run --project unit",
+    "test:integration": "vitest run --project integration",
+    "check": "corepack pnpm format:check && corepack pnpm lint && corepack pnpm typecheck && corepack pnpm test && corepack pnpm build"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@types/node": "24.19.5",
+    "eslint": "10.17.0",
+    "prettier": "3.10.3",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.76.0",
+    "vitest": "5.1.2"
+  }
+}

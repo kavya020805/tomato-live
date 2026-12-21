@@ -1,0 +1,7 @@
+packages:
+  - apps/*
+
+# Swagger UI 5 still requests static 9, which has known security advisories.
+# Fastify 5 supports static 11. Remove this when Swagger UI adopts a patched release.
+overrides:
+  '@fastify/swagger-ui>@fastify/static': 11.0.0
