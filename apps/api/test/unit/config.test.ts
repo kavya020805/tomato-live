@@ -1,42 +1,55 @@
 import { describe, expect, it } from 'vitest';
 import { ConfigError, loadConfig } from '../../src/config.ts';
+import { testEnv } from '../support/config.ts';
 
-const DATABASE_URL = 'postgresql://localhost/tomato_live';
+const { DATABASE_URL } = testEnv;
 
 describe('loadConfig', () => {
   it('uses safe local defaults and allows deployment overrides', () => {
-    expect(loadConfig({ DATABASE_URL })).toEqual({
+    expect(loadConfig(testEnv)).toEqual({
       host: '127.0.0.1',
       port: 3000,
       databaseUrl: DATABASE_URL,
       logLevel: 'info',
+      jwtSecret: Buffer.from(testEnv.JWT_SECRET, 'base64url'),
+      tokenLifetimeSeconds: 3600,
+      enableEvalEndpoints: false,
     });
     expect(
-      loadConfig({ DATABASE_URL, HOST: '::', PORT: '8080', LOG_LEVEL: 'warn' }),
+      loadConfig({
+        ...testEnv,
+        HOST: '::',
+        PORT: '8080',
+        LOG_LEVEL: 'warn',
+        JWT_TTL_SECONDS: '120',
+        ENABLE_EVAL_ENDPOINTS: 'true',
+      }),
     ).toMatchObject({
       host: '::',
       port: 8080,
       logLevel: 'warn',
+      tokenLifetimeSeconds: 120,
+      enableEvalEndpoints: true,
     });
   });
 
   it.each(['', '0', '65536', '3e3', '3000.5', ' 3000'])(
     'rejects PORT %j',
     (PORT) => {
-      expect(() => loadConfig({ DATABASE_URL, PORT })).toThrow(ConfigError);
+      expect(() => loadConfig({ ...testEnv, PORT })).toThrow(/^PORT must/);
     },
   );
 
   it.each(['', 'http://localhost', 'localhost:3000'])(
     'rejects HOST %j',
     (HOST) => {
-      expect(() => loadConfig({ DATABASE_URL, HOST })).toThrow(ConfigError);
+      expect(() => loadConfig({ ...testEnv, HOST })).toThrow(/^HOST must/);
     },
   );
 
   it('rejects an unknown log level', () => {
-    expect(() => loadConfig({ DATABASE_URL, LOG_LEVEL: 'verbose' })).toThrow(
-      ConfigError,
+    expect(() => loadConfig({ ...testEnv, LOG_LEVEL: 'verbose' })).toThrow(
+      /^LOG_LEVEL is/,
     );
   });
 
@@ -46,12 +59,45 @@ describe('loadConfig', () => {
     'postgresql://localhost',
     'postgresql://user:%XX@localhost/db',
   ])('rejects malformed database configuration', (url) => {
-    expect(() => loadConfig({ DATABASE_URL: url })).toThrow(
+    expect(() => loadConfig({ ...testEnv, DATABASE_URL: url })).toThrow(
       /^DATABASE_URL must be a PostgreSQL URL with a hostname and database name\.$/,
     );
   });
 
   it('requires DATABASE_URL', () => {
-    expect(() => loadConfig({})).toThrow(ConfigError);
+    expect(() => loadConfig({ JWT_SECRET: testEnv.JWT_SECRET })).toThrow(
+      ConfigError,
+    );
+  });
+
+  it('rejects a missing, noncanonical, short or visibly repetitive signing secret', () => {
+    const messages = [
+      '',
+      'replace-with-generated-local-signing-key',
+      'c2hvcnQ',
+      Buffer.alloc(32).toString('base64url'),
+      `${testEnv.JWT_SECRET}=`,
+    ];
+    for (const JWT_SECRET of messages) {
+      expect(() => loadConfig({ DATABASE_URL, JWT_SECRET })).toThrow(
+        /^JWT_SECRET must/,
+      );
+    }
+    expect(() => loadConfig({ DATABASE_URL })).toThrow(/^JWT_SECRET must/);
+  });
+
+  it.each(['59', '28801', '1e3', '60.5', ' 60'])(
+    'rejects JWT lifetime %j',
+    (JWT_TTL_SECONDS) => {
+      expect(() => loadConfig({ ...testEnv, JWT_TTL_SECONDS })).toThrow(
+        /^JWT_TTL_SECONDS must/,
+      );
+    },
+  );
+
+  it('requires an explicit true or false for the evaluator flag', () => {
+    expect(() =>
+      loadConfig({ ...testEnv, ENABLE_EVAL_ENDPOINTS: 'TRUE' }),
+    ).toThrow(/^ENABLE_EVAL_ENDPOINTS must/);
   });
 });

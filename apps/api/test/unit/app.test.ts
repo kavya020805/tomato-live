@@ -2,9 +2,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../../src/app.ts';
 import { loadConfig } from '../../src/config.ts';
 import { createLogger } from '../../src/logger.ts';
+import { createDatabase } from '../../src/db/database.ts';
+import { testEnv } from '../support/config.ts';
 
 const config = loadConfig({
-  DATABASE_URL: 'postgresql://localhost/tomato_live',
+  ...testEnv,
   LOG_LEVEL: 'silent',
 });
 
@@ -16,7 +18,9 @@ describe('Phase 0 routes', () => {
   beforeEach(() => {
     check.mockReset().mockResolvedValue(true);
     close.mockReset().mockResolvedValue(undefined);
-    app = createApp(config, { database: { check, close } });
+    const database = createDatabase(config.databaseUrl, createLogger('silent'));
+    close.mockImplementation(() => database.close());
+    app = createApp(config, { database: { ...database, check, close } });
   });
 
   afterEach(async () => {
@@ -85,7 +89,13 @@ describe('Phase 0 routes', () => {
       paths: Record<string, unknown>;
     }>();
     expect(document.openapi).toMatch(/^3\./);
-    expect(Object.keys(document.paths).sort()).toEqual(['/health', '/ready']);
+    expect(Object.keys(document.paths).sort()).toEqual([
+      '/api/actors/{id}',
+      '/api/auth/login',
+      '/api/auth/me',
+      '/health',
+      '/ready',
+    ]);
     const page = await app.inject('/docs');
     expect(page.statusCode).toBe(200);
     expect(page.body).toContain('Swagger UI');
@@ -135,13 +145,14 @@ describe('Phase 0 routes', () => {
 it('correlates structured logs and omits sensitive request and error data', async () => {
   const output: string[] = [];
   const logger = createLogger('info', { write: (line) => output.push(line) });
+  const database = createDatabase(config.databaseUrl, logger);
   const app = createApp(config, {
     logger,
     database: {
+      ...database,
       async check() {
         throw new Error('sensitive-database-detail');
       },
-      async close() {},
     },
   });
   try {

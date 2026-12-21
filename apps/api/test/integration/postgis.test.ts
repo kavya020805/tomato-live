@@ -10,16 +10,15 @@ import { loadConfig } from '../../src/config.ts';
 import { openDatabase } from '../../src/db/database.ts';
 import { migrateToLatest } from '../../src/db/migrations.ts';
 import { createLogger } from '../../src/logger.ts';
-
-const image =
-  'postgis/postgis:17-3.7@sha256:09c7e577b69120e6895815344fde4ab2dbf985e499175354c36806dd36a26d28';
+import { testEnv } from '../support/config.ts';
+import { postgisImage } from './postgis-image.ts';
 
 describe('PostgreSQL 17 and PostGIS', () => {
   let started: StartedPostgreSqlContainer | undefined;
   let defaultDatabaseUrl: string;
 
   beforeAll(async () => {
-    started = await new PostgreSqlContainer(image)
+    started = await new PostgreSqlContainer(postgisImage)
       .withPlatform('linux/amd64')
       .start();
     defaultDatabaseUrl = started.getConnectionUri();
@@ -31,7 +30,11 @@ describe('PostgreSQL 17 and PostGIS', () => {
 
   it('reports readiness against a real PostGIS database and closes cleanly', async () => {
     const app = createApp(
-      loadConfig({ DATABASE_URL: defaultDatabaseUrl, LOG_LEVEL: 'silent' }),
+      loadConfig({
+        ...testEnv,
+        DATABASE_URL: defaultDatabaseUrl,
+        LOG_LEVEL: 'silent',
+      }),
     );
     try {
       const response = await app.inject('/ready');
@@ -57,7 +60,11 @@ describe('PostgreSQL 17 and PostGIS', () => {
     const databaseUrl = url.toString();
     const db = openDatabase(databaseUrl, createLogger('silent'), 30_000);
     const app = createApp(
-      loadConfig({ DATABASE_URL: databaseUrl, LOG_LEVEL: 'silent' }),
+      loadConfig({
+        ...testEnv,
+        DATABASE_URL: databaseUrl,
+        LOG_LEVEL: 'silent',
+      }),
     );
     try {
       expect((await app.inject('/health')).statusCode).toBe(200);
@@ -66,6 +73,7 @@ describe('PostgreSQL 17 and PostGIS', () => {
       expect(result.error).toBeUndefined();
       expect(result.results).toEqual([
         { migrationName: '0001_postgis', direction: 'Up', status: 'Success' },
+        { migrationName: '0002_identity', direction: 'Up', status: 'Success' },
       ]);
       const installed = await sql<{ version: string; server: string }>`
         SELECT postgis_lib_version() AS version, current_setting('server_version') AS server
@@ -83,7 +91,11 @@ describe('PostgreSQL 17 and PostGIS', () => {
     const url = new URL(defaultDatabaseUrl);
     url.pathname = '/does_not_exist';
     const app = createApp(
-      loadConfig({ DATABASE_URL: url.toString(), LOG_LEVEL: 'silent' }),
+      loadConfig({
+        ...testEnv,
+        DATABASE_URL: url.toString(),
+        LOG_LEVEL: 'silent',
+      }),
     );
     try {
       const response = await app.inject('/ready');

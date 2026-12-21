@@ -56,6 +56,9 @@ export function registerErrorHandlers(app: FastifyInstance) {
         'The request media type is unsupported.',
       );
     }
+    if (status === 429) {
+      return sendError(reply, 429, 'TOO_MANY_REQUESTS', 'Try again shortly.');
+    }
     if (
       status !== undefined &&
       Number.isInteger(status) &&

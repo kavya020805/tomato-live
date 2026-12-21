@@ -17,6 +17,9 @@ export interface AppConfig {
   port: number;
   databaseUrl: string;
   logLevel: LogLevel;
+  jwtSecret: Buffer;
+  tokenLifetimeSeconds: number;
+  enableEvalEndpoints: boolean;
 }
 
 // Only fixed messages belong in this error. Startup logs may display them.
@@ -68,10 +71,42 @@ export function loadConfig(env: NodeJS.ProcessEnv): AppConfig {
   if (!logLevel)
     throw new ConfigError('LOG_LEVEL is not a supported Pino level.');
 
+  const encodedSecret = env.JWT_SECRET ?? '';
+  const jwtSecret = Buffer.from(encodedSecret, 'base64url');
+  if (
+    jwtSecret.length !== 32 ||
+    jwtSecret.toString('base64url') !== encodedSecret ||
+    new Set(jwtSecret).size < 16
+  ) {
+    throw new ConfigError(
+      'JWT_SECRET must be 32 random bytes encoded as base64url.',
+    );
+  }
+
+  const lifetime = env.JWT_TTL_SECONDS ?? '3600';
+  const tokenLifetimeSeconds = Number(lifetime);
+  if (
+    !/^\d{1,5}$/.test(lifetime) ||
+    tokenLifetimeSeconds < 60 ||
+    tokenLifetimeSeconds > 28_800
+  ) {
+    throw new ConfigError(
+      'JWT_TTL_SECONDS must be an integer from 60 to 28800.',
+    );
+  }
+
+  const enableEvalEndpoints = env.ENABLE_EVAL_ENDPOINTS ?? 'false';
+  if (enableEvalEndpoints !== 'true' && enableEvalEndpoints !== 'false') {
+    throw new ConfigError('ENABLE_EVAL_ENDPOINTS must be true or false.');
+  }
+
   return {
     host,
     port,
     databaseUrl: readDatabaseUrl(env.DATABASE_URL),
     logLevel,
+    jwtSecret,
+    tokenLifetimeSeconds,
+    enableEvalEndpoints: enableEvalEndpoints === 'true',
   };
 }

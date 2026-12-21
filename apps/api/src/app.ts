@@ -2,23 +2,25 @@ import { randomUUID } from 'node:crypto';
 import Fastify, { type FastifyBaseLogger } from 'fastify';
 import swagger from '@fastify/swagger';
 import swaggerUi from '@fastify/swagger-ui';
+import jwt from '@fastify/jwt';
+import rateLimit from '@fastify/rate-limit';
 import { Type } from '@sinclair/typebox';
 import type { AppConfig } from './config.ts';
-import {
-  createReadinessDatabase,
-  type ReadinessDatabase,
-} from './db/database.ts';
+import { createDatabase, type AppDatabase } from './db/database.ts';
 import {
   errorResponse,
   registerErrorHandlers,
   sendError,
 } from './http-errors.ts';
 import { createLogger } from './logger.ts';
+import { jwtOptions } from './identity/auth.ts';
+import { registerEvaluationRoute } from './identity/evaluation.ts';
+import { registerIdentityRoutes } from './identity/routes.ts';
 
 export function createApp(
   config: AppConfig,
   options?: {
-    database?: ReadinessDatabase;
+    database?: AppDatabase;
     logger?: ReturnType<typeof createLogger>;
   },
 ) {
@@ -33,10 +35,18 @@ export function createApp(
     genReqId: () => randomUUID(),
     bodyLimit: 64 * 1024,
     requestTimeout: 15_000,
+    ajv: {
+      customOptions: {
+        coerceTypes: false,
+        removeAdditional: false,
+        useDefaults: false,
+      },
+    },
   });
   const database =
-    options?.database ?? createReadinessDatabase(config.databaseUrl, app.log);
+    options?.database ?? createDatabase(config.databaseUrl, app.log);
 
+  app.decorateRequest('principal', null);
   app.addHook('onRequest', async (request, reply) => {
     reply.header('x-request-id', request.id);
   });
@@ -50,14 +60,39 @@ export function createApp(
       info: {
         title: 'Tomato Live API',
         version: '0.1.0',
-        description: 'Phase 0 service probes.',
+        description:
+          'Tomato Live service probes, actor authentication and evaluation provisioning.',
+      },
+      tags: [
+        {
+          name: 'Identity',
+          description: 'Actor authentication and authorized reads',
+        },
+        ...(config.enableEvalEndpoints
+          ? [
+              {
+                name: 'Evaluation',
+                description: 'Evaluation actor provisioning',
+              },
+            ]
+          : []),
+      ],
+      components: {
+        securitySchemes: {
+          bearerAuth: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' },
+        },
       },
     },
   });
   app.register(swaggerUi, { routePrefix: '/docs', staticCSP: true });
+  app.register(jwt, jwtOptions(config));
+  app.register(rateLimit, { global: false });
 
   // Register routes after Swagger so its onRoute hook can discover them.
   app.register(async (routes) => {
+    await registerIdentityRoutes(routes, database.db);
+    if (config.enableEvalEndpoints)
+      registerEvaluationRoute(routes, database.db);
     routes.get(
       '/health',
       {

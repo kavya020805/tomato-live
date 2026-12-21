@@ -1,6 +1,7 @@
 import { Kysely, PostgresDialect, sql } from 'kysely';
 import { Pool } from 'pg';
 import type { FastifyBaseLogger } from 'fastify';
+import type { IdentityTables } from '../identity/model.ts';
 
 export function openDatabase(
   connectionString: string,
@@ -21,20 +22,22 @@ export function openDatabase(
     log.warn({ err }, 'Idle database connection failed'),
   );
 
-  return new Kysely<unknown>({ dialect: new PostgresDialect({ pool }) });
+  return new Kysely<IdentityTables>({ dialect: new PostgresDialect({ pool }) });
 }
 
-export interface ReadinessDatabase {
+export interface AppDatabase {
+  db: Kysely<IdentityTables>;
   check(): Promise<boolean>;
   close(): Promise<void>;
 }
 
-export function createReadinessDatabase(
+export function createDatabase(
   databaseUrl: string,
   log: FastifyBaseLogger,
-): ReadinessDatabase {
+): AppDatabase {
   const db = openDatabase(databaseUrl, log);
   return {
+    db,
     async check() {
       const result = await sql<{ available: boolean }>`
         SELECT EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'postgis')
