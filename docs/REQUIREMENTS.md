@@ -1,0 +1,83 @@
+# Assessment requirements
+
+## Schedule and evaluation
+
+- Competition unlock is 21 December 2026 at 00:00 IST. Submission is due 27 December 2026 at 23:59 IST. The deployment must remain available until 31 January 2027.
+- Create a new public GitHub repository after unlock and record genuine work across at least five days. Implementation and the technical walkthrough each account for 50% of the score.
+- Design for 50,000 orders per day in one city. The evaluation workload is 100 riders and 300 orders in two minutes. Location updates arrive every five seconds. Riders go offline after 60 seconds of silence. Offers expire after 30 seconds.
+
+## Mandatory acceptance criteria
+
+| ID  | Requirement and evidence expected                                                                                                                                                                                                                                                                                               |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| M1  | JWT authenticates customer, restaurant, rider and admin. Role and ownership checks deny cross-actor access. Strict validation and consistent machine-readable errors are demonstrated.                                                                                                                                          |
+| M2  | Only `PLACED → ACCEPTED → READY → PICKED_UP → DELIVERED` and documented cancellation paths are legal. Concurrent duplicate creates produce one order. Payment, dispatch and order states are independent. Every order JSON includes `id`, `status` and `total`.                                                                 |
+| M3  | Frequent rider location pings are ingested efficiently. Indexed spatial lookup selects the nearest eligible rider. Sixty seconds without updates makes a rider offline.                                                                                                                                                         |
+| M4  | Readiness enqueues dispatch durably, with no matching in the order HTTP handler. The worker finds nearby eligible riders in a configurable radius. Offers last 30 seconds, expire, and are reassigned. Concurrent workers, connections and processes cannot overbook capacity or double-assign orders. Crashed workers recover. |
+| M5  | Authorized SSE starts with a snapshot, then delivers movement, status changes, dynamic ETA and heartbeats. Reconnect and cleanup behavior are demonstrated.                                                                                                                                                                     |
+| M6  | Webhooks check HMAC-SHA256 over original bytes, timestamp freshness, timing-safe comparison, order and amount. Payment processing is idempotent and replay-protected. Restaurant acceptance requires a confirmed payment.                                                                                                       |
+| M7  | Real AI tool calls answer where-is-my-order and why-is-it-late questions from authorized database facts. Status, ETA and reason reflect available facts. Delays have operational classifications. An outage falls back to grounded facts. Privacy prevents secrets and unrelated customer information from leaking.             |
+
+## Additional scoring targets
+
+| ID          | Acceptance criteria                                                                                                                                                                                                           |
+| ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| G1          | Integration tests exercise dispatch races with real PostgreSQL and separate connections.                                                                                                                                      |
+| G2          | Configurable simulator supports 200 orders and 100 moving riders. Also runs 300 orders in 120 seconds with 100 riders and exercises acceptance, pickup, delivery and capacity release.                                        |
+| B1          | Compatible two-order route batching.                                                                                                                                                                                          |
+| B2          | Surge-aware assignment.                                                                                                                                                                                                       |
+| B3          | Endpoint-specific rate limiting.                                                                                                                                                                                              |
+| Product     | Premium responsive operations dashboard with a real map, live riders and data-backed metrics. Customer tracking, restaurant and rider workflows, and accessible, polished UI.                                                 |
+| Engineering | Docker deployment, persistent data, CI, structured logging, health and readiness, graceful shutdown, reproducible setup, documentation, AI usage log and walkthrough. Keep credentials out of the repository and git history. |
+
+## Evaluator hooks
+
+### Provisioning actors
+
+`POST /api/eval/actors` must accept unauthenticated provisioning when explicitly enabled by an environment flag.
+
+Request example from the brief
+
+```json
+{
+  "riders": 100,
+  "restaurants": 10,
+  "customers": 300,
+  "near": { "lat": 23.0225, "lng": 72.5714 },
+  "rider_capacity": 2
+}
+```
+
+Response shape with illustrative token placeholders
+
+```json
+{
+  "riders": [{ "id": "...", "token": "...", "capacity": 2 }],
+  "restaurants": [{ "id": "...", "token": "..." }],
+  "customers": [{ "id": "...", "token": "..." }]
+}
+```
+
+### Discovering and accepting offers
+
+`GET /api/riders/:id/offers` returns the shape below. Accept via `POST /api/riders/:id/offers/:offerId/accept`.
+
+```json
+{ "offers": [{ "offer_id": "...", "order_id": "..." }] }
+```
+
+### Delivering payment events
+
+`POST /api/payments/webhook` receives a JSON body and `X-Signature: t=<unix seconds>,v1=<hex HMAC-SHA256>`. Sign the timestamp string, one literal dot and the original request body bytes. Supply the webhook secret at runtime through environment configuration.
+
+```json
+{
+  "id": "...",
+  "type": "payment.succeeded",
+  "data": { "order_id": "...", "amount": 100 }
+}
+```
+
+## Ambiguities
+
+See the [contract decisions and questions](API_CONTRACT.md). Verify evaluator assumptions before implementing fixtures, public schemas or success and error semantics.
