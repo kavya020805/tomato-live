@@ -18,6 +18,8 @@ export interface AppConfig {
   databaseUrl: string;
   logLevel: LogLevel;
   jwtSecret: Buffer;
+  paymentWebhookSecret: string;
+  paymentWebhookToleranceSeconds: number;
   tokenLifetimeSeconds: number;
   enableEvalEndpoints: boolean;
 }
@@ -45,6 +47,12 @@ export function readDatabaseUrl(value: string | undefined): string {
   } catch {
     throw new ConfigError(message);
   }
+  return value;
+}
+
+export function readWebhookSecret(value: string | undefined): string {
+  if (!value?.trim())
+    throw new ConfigError('PAYMENT_WEBHOOK_SECRET is required.');
   return value;
 }
 
@@ -83,6 +91,16 @@ export function loadConfig(env: NodeJS.ProcessEnv): AppConfig {
     );
   }
 
+  const tolerance = env.PAYMENT_WEBHOOK_TOLERANCE_SECONDS ?? '300';
+  const paymentWebhookToleranceSeconds = Number(tolerance);
+  if (
+    !/^\d+$/.test(tolerance) ||
+    !Number.isSafeInteger(paymentWebhookToleranceSeconds)
+  ) {
+    throw new ConfigError(
+      'PAYMENT_WEBHOOK_TOLERANCE_SECONDS must be a nonnegative integer.',
+    );
+  }
   const lifetime = env.JWT_TTL_SECONDS ?? '3600';
   const tokenLifetimeSeconds = Number(lifetime);
   if (
@@ -106,6 +124,8 @@ export function loadConfig(env: NodeJS.ProcessEnv): AppConfig {
     databaseUrl: readDatabaseUrl(env.DATABASE_URL),
     logLevel,
     jwtSecret,
+    paymentWebhookSecret: readWebhookSecret(env.PAYMENT_WEBHOOK_SECRET),
+    paymentWebhookToleranceSeconds,
     tokenLifetimeSeconds,
     enableEvalEndpoints: enableEvalEndpoints === 'true',
   };

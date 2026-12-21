@@ -11,6 +11,8 @@ describe('loadConfig', () => {
       port: 3000,
       databaseUrl: DATABASE_URL,
       logLevel: 'info',
+      paymentWebhookSecret: testEnv.PAYMENT_WEBHOOK_SECRET,
+      paymentWebhookToleranceSeconds: 300,
       jwtSecret: Buffer.from(testEnv.JWT_SECRET, 'base64url'),
       tokenLifetimeSeconds: 3600,
       enableEvalEndpoints: false,
@@ -32,6 +34,30 @@ describe('loadConfig', () => {
       enableEvalEndpoints: true,
     });
   });
+
+  it('requires a separate nonblank webhook key and allows short provider keys', () => {
+    for (const PAYMENT_WEBHOOK_SECRET of [undefined, '', ' ']) {
+      expect(() => loadConfig({ ...testEnv, PAYMENT_WEBHOOK_SECRET })).toThrow(
+        /^PAYMENT_WEBHOOK_SECRET/,
+      );
+    }
+    expect(
+      loadConfig({
+        ...testEnv,
+        PAYMENT_WEBHOOK_SECRET: 'x',
+        PAYMENT_WEBHOOK_TOLERANCE_SECONDS: '0',
+      }).paymentWebhookToleranceSeconds,
+    ).toBe(0);
+  });
+
+  it.each(['', '-1', '1.5', '1e3', '9007199254740992'])(
+    'rejects webhook tolerance %j',
+    (PAYMENT_WEBHOOK_TOLERANCE_SECONDS) => {
+      expect(() =>
+        loadConfig({ ...testEnv, PAYMENT_WEBHOOK_TOLERANCE_SECONDS }),
+      ).toThrow(/^PAYMENT_WEBHOOK_TOLERANCE_SECONDS/);
+    },
+  );
 
   it.each(['', '0', '65536', '3e3', '3000.5', ' 3000'])(
     'rejects PORT %j',
