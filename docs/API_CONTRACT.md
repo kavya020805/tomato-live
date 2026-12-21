@@ -2,7 +2,7 @@
 
 ## Official routes
 
-The three order routes, evaluation provisioning and Swagger UI are implemented. Tracking, rider, payment and support routes are planned. [Evaluator hook examples](REQUIREMENTS.md#evaluator-hooks) preserve the documented requests and responses.
+The three order routes, signed payment webhook, evaluation provisioning and Swagger UI are implemented. Tracking, rider and support routes are planned. [Evaluator hook examples](REQUIREMENTS.md#evaluator-hooks) preserve the documented requests and responses.
 
 | Method | Path                                     | Official details                                                                                                                                                            |
 | ------ | ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -79,6 +79,43 @@ All three routes require an active actor's bearer token. Requests and responses 
 An admin must supply a meaningful cancellation reason. Other eligible actors may omit it. Supplied reasons are trimmed, bounded to 240 characters and reject control characters. A paid cancellation leaves the payment status intact and sets `refund_required` to indicate a review obligation. Both `DELIVERED` and `CANCELLED` are terminal. Repeats, skips and backwards moves return `409 INVALID_ORDER_TRANSITION` or `409 ORDER_ALREADY_TERMINAL`. Restaurant transitions with pending or failed payment return `409 PAYMENT_REQUIRED`. Role mismatches return `403` and foreign order IDs use the read route's concealment policy.
 
 All routes return `401` for missing or invalid authentication, `400` for invalid path or request data, and generic `500` for unexpected errors. Write routes may return `413` or `415` for body or media type errors. The order payloads, monetary units, limits, role rules, replay status and error semantics above are provisional application defaults.
+
+## Signed payment webhook
+
+`POST /api/payments/webhook` uses only `X-Signature: t=<unix seconds>,v1=<hex signature>` for authentication. Send `Content-Type: application/json` with optional UTF-8 charset. Sign the exact bytes sent, including any spaces and trailing newline.
+
+```json
+{
+  "id": "evt_example_001",
+  "type": "payment.succeeded",
+  "data": {
+    "order_id": "914f1782-9a87-4c86-8fa2-383caff1540c",
+    "amount": 29800
+  }
+}
+```
+
+Compute HMAC-SHA256 using the exact UTF-8 `PAYMENT_WEBHOOK_SECRET` as the key. Feed the ASCII timestamp, one literal dot and the original HTTP entity bytes in that order. The receiver checks the 64 hex characters and compares equal-length binary digests using Node's timing-safe comparison before parsing JSON.
+
+**Provisional evaluator defaults**
+
+- Exactly one signature field in the order shown. Accept spaces and tabs around the field and comma, either hex case, no spaces around equals signs, no other components or versions. Timestamp is canonical unsigned decimal Unix seconds within the safe integer range. Absolute difference from server Unix seconds must be at most `PAYMENT_WEBHOOK_TOLERANCE_SECONDS` (default 300).
+- Body limit 8 KiB. Require UTF-8 with no BOM. Allow absent or identity content encoding. Reject repeated media types, unsupported parameters, invalid JSON and unknown properties. IDs are case-sensitive Unicode strings of 1–128 characters without whitespace, ASCII controls or unpaired surrogates. Order UUIDs use the 36-character hyphenated form. Amount must use positive decimal digits, 1–10,000,000 INR paise, matching the order exactly.
+- Return `200 {"payment_status":"SUCCEEDED"}` after commit. Lifecycle and version stay unchanged. A cancelled order stays cancelled with `refund_required=true`. Operations can find late settlements by `payment_events.after_cancellation`. Refund review does not issue a refund.
+
+| HTTP      | Code in the standard error envelope            | Condition                                                                                       |
+| --------- | ---------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| 401       | `INVALID_PAYMENT_SIGNATURE`                    | Missing, malformed, invalid, duplicate or out-of-window signature                               |
+| 400       | `VALIDATION_ERROR`                             | Authenticated invalid body, unsupported event or invalid amount representation                  |
+| 413 / 415 | `PAYLOAD_TOO_LARGE` / `UNSUPPORTED_MEDIA_TYPE` | Size or representation rejected                                                                 |
+| 404       | `ORDER_NOT_FOUND`                              | Target order absent                                                                             |
+| 409       | `PAYMENT_EVENT_REPLAYED`                       | Already committed ID with the same type, UUID and amount, even after reformatting or re-signing |
+| 409       | `PAYMENT_EVENT_CONFLICT`                       | Already committed ID with different valid business data                                         |
+| 409       | `ORDER_ALREADY_PAID`                           | New ID for an already paid order                                                                |
+| 409       | `PAYMENT_AMOUNT_MISMATCH`                      | New event for an unpaid order with a different total                                            |
+| 500       | `INTERNAL_ERROR`                               | Unexpected failure. Retry the same event with a current signature.                              |
+
+Order lookup precedes replay classification. Only a committed success consumes an ID. These 409 responses implement the assessment's replay rejection rule. A production provider might need a successful no-op acknowledgement for identical retries to stop redelivery.
 
 ## Open evaluator questions
 

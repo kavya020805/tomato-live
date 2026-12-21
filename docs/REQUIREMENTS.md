@@ -30,9 +30,13 @@
 | Product     | Premium responsive operations dashboard with a real map, live riders and data-backed metrics. Customer tracking, restaurant and rider workflows, and accessible, polished UI.                                                 |
 | Engineering | Docker deployment, persistent data, CI, structured logging, health and readiness, graceful shutdown, reproducible setup, documentation, AI usage log and walkthrough. Keep credentials out of the repository and git history. |
 
+## Phase 3 payment verification
+
+M6 is implemented for `payment.succeeded`. Verify [signed input and response semantics](API_CONTRACT.md#signed-payment-webhook), independent event and order uniqueness, rollback with retry, and cancellation before, during and after payment. Across two API pools, 100 identical deliveries must settle once and 100 distinct orders must settle individually. The container test must reject tampered input, block unpaid acceptance and reach READY with one pending dispatch request after authentic settlement. Refund execution remains outside scope.
+
 ## Phase 2 order verification
 
-M2 implements creation, authorized retrieval, the order transition policy and cancellation history. Verify one order, one initial event and one set of items across concurrent same-key requests. Verify a durable dispatch request on READY for the producer side of M4. The payment gate for M6 reads the persisted payment status under the order lock. Phase 2 tests use isolated paid database fixtures. Public payment confirmation, verified rider assignments and dispatch consumption remain future phases. See the [order API defaults and routes](API_CONTRACT.md#implemented-order-endpoints).
+M2 implements creation, authorized retrieval, the order transition policy and cancellation history. Verify one order, one initial event and one set of items across concurrent same-key requests. Verify a durable dispatch request on READY for the producer side of M4. The payment gate for M6 reads the persisted payment status under the order lock. Phase 2 tests use isolated paid database fixtures. Phase 3 adds public confirmation. Verified rider assignments and dispatch consumption remain future work. See the [order API defaults and routes](API_CONTRACT.md#implemented-order-endpoints).
 
 ## Evaluator hooks
 

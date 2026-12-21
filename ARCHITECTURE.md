@@ -40,7 +40,17 @@ Creation reserves `(customer_id, idempotency_key)` with a targeted `INSERT … O
 
 Status writes lock the order first and evaluate one transition policy against the row returned under lock. That row supplies ownership, lifecycle and payment state. The update and next numbered event commit together. For READY, the same transaction adds one dispatch request referencing that READY event. Paid cancellation records actor, previous state, time and reason in history, keeps payment evidence and marks refund review outstanding.
 
-The future worker can discover committed pending requests after downtime. It must lock the order before related rows, then recheck both READY status and handoff eligibility under lock before assigning. Cancellation invalidates a READY handoff in the same transaction and will release reservations or assignments there once those tables exist. Future payment writers must take the same order lock before changing payment state. A later payment integration will also need a policy for successful payment arriving after cancellation. Rider routes fail closed until a trusted assignment lookup can supply evidence.
+The future worker can discover committed pending requests after downtime. It must lock the order before related rows, then recheck both READY status and handoff eligibility under lock before assigning. Cancellation invalidates a READY handoff in the same transaction and will release reservations or assignments there once those tables exist. Rider routes fail closed until a trusted assignment lookup can supply evidence.
+
+## Implemented in Phase 3
+
+The [webhook](docs/API_CONTRACT.md#signed-payment-webhook) runs in a separate Fastify plugin scope. Only this route replaces the JSON parser with a bounded Buffer parser. Authentication precedes fatal UTF-8 decoding, JSON parsing and schema validation. The parser checks the amount's original numeric token to prevent fractions that round to integers. Nothing from the sender sets database time.
+
+Migration `0004_payments` records only accepted successes. Each `payment_events` row is both provider evidence and a settlement receipt. Its case-sensitive event primary key and unique order foreign key make a second settlement table unnecessary. The ledger stores event type, amount in the order's fixed INR currency, late-payment flag and database processing time. No raw body, signature or provider timestamp is retained. `orders.payment_status` remains authoritative. Existing paid rows remain protected without fabricating provider evidence on upgrade.
+
+The Read Committed transaction locks the order first, compares stored event facts with the normalized UUID and exact amount, then checks eligibility and total. Same-order contenders observe the committed winner under the lock. Different orders can race for the same ID, so the insert targets only the event primary key with `ON CONFLICT DO NOTHING RETURNING`. An empty result means another order won. Other constraint failures propagate and abort. Evidence, payment status, refund flag and `updated_at` commit together. The provider receives success only after commit.
+
+Cancellation under the same lock either sees the charge and flags refund review, or commits first and causes settlement to set both the refund flag and `after_cancellation`. Neither path reopens a cancelled order. Payment does not advance the lifecycle sequence. Explicit restaurant acceptance remains mandatory, and READY alone creates the pending handoff.
 
 ## Planned system
 
@@ -69,7 +79,7 @@ The API and worker will have separate entry points and share domain modules. Bot
 
 | Record                       | Relationship and purpose                                                                                                                    |
 | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| Payments and webhook events  | Payments link to orders and keep separate status and amount. Webhook event IDs are unique.                                                  |
+| Payments and webhook events  | Implemented. Orders own payment status. One accepted provider event per order records the amount.                                           |
 | Rider locations              | One latest-position row per rider, with coordinates and server-received time.                                                               |
 | Jobs, offers and assignments | Jobs link to orders. Offers reserve capacity for a rider and order until expiry or acceptance. Assignments record active and released work. |
 
@@ -83,9 +93,7 @@ Location upserts update a separate rider position row and use UTC receipt time f
 
 SSE connections authorize access to a single order and start with a snapshot. Publish movement, status and ETA changes from committed data. Consider an order event cursor for replay and PostgreSQL notifications as a wake-up signal. A heartbeat and disconnect cleanup bound idle work. Detect cursor gaps and resnapshot when replay is unavailable. Define ETA source and freshness before publishing ETA values.
 
-### Payments and support
-
-Verify the exact timestamp, dot separator and original raw bytes with the configured HMAC-SHA256 secret. Check freshness and compare signatures in constant time. Transactionally deduplicate events, check order and amount, and mark payment successful independent of order status. Restaurant acceptance requires a successful payment inside its transition transaction.
+### Support
 
 Support requests use real provider tool calls over authorized order facts. Tools scope reads to the requesting actor and return sourced status, ETA and reason codes with freshness when known. Classify delays from operational signals. Provider failures use a deterministic answer from the same authorized facts. Exclude secrets and unrelated customer information from context and responses.
 

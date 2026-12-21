@@ -1,5 +1,11 @@
 # AI usage log
 
+## 21 December 2026 — Phase 3
+
+The owner provided the payment contract, security constraints, duplicate policy and race scenarios. Codex inspected the existing order lock and payment gate, consulted Fastify, Node and PostgreSQL documentation, and implemented the scoped raw parser, signature verification, settlement ledger, simulation tool and tests. The implementation uses one success-only receipt per order and retains the existing lifecycle version.
+
+Codex verified an independent Web Crypto signature, forced transactional failures, coordinated multi-pool races and exercised the production container over HTTP. The [verification record](../PROGRESS.md) distinguishes local measurements from hosted CI. Provider-specific assumptions are in the [contract](API_CONTRACT.md#signed-payment-webhook).
+
 ## 21 December 2026 — Phase 2
 
 The owner specified the order scope, provisional API and concurrency acceptance criteria. Codex implemented the migration and order module, chose a deferred foreign key for transactional key reservation, and documented normalization, replay and lock ordering. Codex used Kysely, Fastify and PostgreSQL documentation to verify the transaction and request-validation behavior.

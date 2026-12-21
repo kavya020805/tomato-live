@@ -1,5 +1,26 @@
 # Project progress
 
+## Phase 3 complete · 21 December 2026 IST
+
+- Implemented M6 at `POST /api/payments/webhook`. Migration `0004_payments` adds a success-only ledger unique by event and order. Payment locks the order, verifies the paise total and commits evidence and `SUCCEEDED` together. Late settlements retain cancellation and flag refund review. No refund is issued. [Contract and provisional evaluator defaults](docs/API_CONTRACT.md#signed-payment-webhook).
+- Pinned frozen install, `pnpm check` including production build, and `pnpm test:integration` passed with **110 unit and 77 integration tests**, zero failures or skips. One earlier overlapping run timed out in liveness. Standalone and final runs passed with the original limits. Fresh database, Phase 2 upgrade with an existing order, previous upgrades and reruns passed. The evaluator fixture still verified all 410 tokens.
+- Tests coordinated actual order lock waits in two independent pools. Twenty different event IDs for one order produced one winner. One ID across two orders paid only one. Forced receipt and order update failures rolled back and allowed the same ID to succeed on retry. Restart and freshly signed equivalent JSON preserved replay detection. Both cancellation orderings and the concurrent race ended `CANCELLED`, `SUCCEEDED`, with one receipt and refund review still required after retries. In the full run racing acceptance succeeded after payment. Separate prepayment acceptance returned 409.
+- Compose validation, non-root production image build, container migration, rerun and `pnpm payment:smoke` passed. Real HTTP covered probes and Swagger, evaluator roles, checkout, unpaid rejection, wrong key, stale timestamp, reordered bytes, duplicated signature headers, formatted Unicode payment, customer read, acceptance, READY and replay. PostgreSQL showed one receipt and one pending handoff. The CLI paid a second order. Captured API logs excluded tested secrets, tokens, payload and signature values.
+- Dependency audit found no known vulnerabilities. Redacted Gitleaks scans of staged content and outgoing implementation commits found no leaks. The local file `.env` remained ignored.
+
+[GitHub Actions on implementation commit `f7a521c`](https://github.com/kavya020805/tomato-live/actions/runs/50765356080) passed all steps, including the production image and signed HTTP smoke test.
+
+### Payment concurrency measurements
+
+Full local integration run on Windows 11 x64, Intel Core i5-11400H, Docker Desktop Engine 29.6.2, PostgreSQL 17.12 and PostGIS 3.7.0, Node 24.24.0 and pnpm 10.34.10. Two warmed Fastify instances each had their own pool. The timer covered concurrent injection through response completion, excluding setup, signing and subsequent database checks. Other integration suites ran concurrently. These are local observations with no production capacity claim or CI latency threshold.
+
+| Workload                   | Attempts | HTTP 200 | Expected 409 | Unexpected | Receipts | Final orders  | Wall ms |         p50 / p95 / p99 ms |
+| -------------------------- | -------: | -------: | -----------: | ---------: | -------: | ------------- | ------: | -------------------------: |
+| Identical signed event     |      100 |        1 |           99 |          0 |        1 | 1 SUCCEEDED   | 1131.77 | 677.59 / 1093.49 / 1124.87 |
+| Distinct events and orders |      100 |      100 |            0 |          0 |      100 | 100 SUCCEEDED |  443.09 |   288.96 / 431.94 / 441.45 |
+
+All paid orders stayed PLACED at version 1 in both batches.
+
 ## Phase 2 complete · 21 December 2026 IST
 
 - Migration `0003_orders` adds order and item snapshots, customer-scoped creation keys, ordered transition history and a durable READY handoff. The three order routes enforce bearer authentication, stored ownership and the centralized lifecycle. Public payment confirmation and rider assignment verification remain future integrations.

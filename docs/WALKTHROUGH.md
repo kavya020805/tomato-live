@@ -17,6 +17,19 @@ Seed demo accounts and log in as a customer. Call `/api/auth/me` and read the sa
 9. **How do admins get accounts?** An operator supplies separate local secrets to an explicit seed command. The public API only authenticates existing accounts. Evaluator input supports only customer, restaurant and rider counts.
 10. **How do order routes enforce ownership?** The order policies compare the verified principal to the stored customer or restaurant ID. Admin read and cancellation are explicit grants. Rider access requires verified assignment evidence.
 
+## Phase 3 interview questions
+
+1. **Why sign the original bytes?** The MAC authenticates a specific sequence of bytes. Even a final newline contributes to it.
+2. **Why avoid JSON.stringify on receipt?** Parsing discards formatting, escapes and number spelling. Serializing the result can change the byte sequence and reject a legitimate signature.
+3. **What distinguishes authentication from replay defense?** The MAC establishes integrity and knowledge of the key. The ledger tells us whether we have already applied this event.
+4. **Why is the timestamp insufficient?** A captured delivery is valid throughout the tolerance window. A provider can also sign the same event again later.
+5. **Why use PostgreSQL?** Separate API processes have independent memory and can restart. A unique index arbitrates competing transactions and survives restarts.
+6. **Why two unique keys?** Event uniqueness prevents one receipt from paying multiple orders. Order uniqueness prevents two valid event IDs from paying one order twice.
+7. **Why keep PLACED?** A successful charge says nothing about kitchen availability. The owning restaurant makes that decision under the order lock. Only status changes advance history.
+8. **Who wins cancellation races?** Both transactions lock the same row first. The second writer sees the first commit and marks refund review. A late receipt records that cancellation came first. No refund is sent.
+9. **What if the process dies before commit?** PostgreSQL rolls back the receipt and order update together when the session ends. A retry can claim the same ID.
+10. **What if the commit succeeds but the reply is lost?** A freshly authenticated retry with identical business facts receives 409 PAYMENT_EVENT_REPLAYED. No payment, refund or dispatch write repeats. A real provider could require a 2xx acknowledgement instead.
+
 ## Phase 2 interview questions
 
 Create an order through Swagger or with the [API examples](API_CONTRACT.md#implemented-order-endpoints). Repeat the request with the same key, then change an item quantity and retry. Show the original response on replay, the conflict for the changed request and the current state through GET. The real PostGIS suite demonstrates paid acceptance, READY, cancellation and failure injection with isolated fixtures.

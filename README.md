@@ -1,6 +1,6 @@
 # Tomato Live
 
-Tomato Live is an order dispatch and live delivery tracking backend for a single city. The Fastify API provides health probes, Swagger, account login, protected identity reads, evaluator provisioning and an authenticated order lifecycle backed by PostgreSQL and PostGIS. See the [architecture](ARCHITECTURE.md) and [assessment requirements](docs/REQUIREMENTS.md).
+Tomato Live is an order dispatch and live delivery tracking backend for a single city. The Fastify API provides health probes, Swagger, account login, protected identity reads, evaluator provisioning, signed payments and an authenticated order lifecycle backed by PostgreSQL and PostGIS. See the [architecture](ARCHITECTURE.md) and [assessment requirements](docs/REQUIREMENTS.md).
 
 ## Local setup
 
@@ -12,10 +12,11 @@ For a new local setup, copy `.env.example` to `.env` from the repository root. S
 if (!(Test-Path .env)) { Copy-Item .env.example .env }
 ```
 
-Replace the JWT placeholder with a generated value. For a new local setup, this PowerShell command replaces only the example placeholder in the ignored file and produces no output.
+Generate independent local keys in the ignored file. The PowerShell commands leave existing configured keys unchanged and also work when upgrading from Phase 2.
 
 ```powershell
 node --input-type=module -e "import {readFileSync,writeFileSync} from 'node:fs'; import {randomBytes} from 'node:crypto'; const file='.env'; const old=readFileSync(file,'utf8'); const marker='JWT_SECRET=replace-with-generated-local-signing-key'; if(old.split(/\r?\n/).includes(marker)) writeFileSync(file, old.replace(marker, 'JWT_SECRET='+randomBytes(32).toString('base64url')));"
+node --input-type=module -e "import {readFileSync,writeFileSync} from 'node:fs'; import {randomBytes} from 'node:crypto'; const f='.env', s=readFileSync(f,'utf8'), k='PAYMENT_WEBHOOK_SECRET=', line=k+randomBytes(32).toString('base64url'); if(!/^PAYMENT_WEBHOOK_SECRET=/m.test(s)) writeFileSync(f,s+'\n'+line+'\n'); else if(s.split(/\r?\n/).includes(k)) writeFileSync(f,s.replace(/^PAYMENT_WEBHOOK_SECRET=\r?$/m,line));"
 ```
 
 Then install dependencies, start PostgreSQL, apply migrations and start the API.
@@ -31,17 +32,20 @@ Compose uses `127.0.0.1:5433` for database access and persists data in the `post
 
 ### Environment
 
-| Variable                             | Purpose                                                                                                                |
-| ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------- |
-| `DATABASE_URL`                       | Required PostgreSQL connection URL for the API and migration job                                                       |
-| `HOST`                               | Listen address. Defaults to `127.0.0.1` locally and `0.0.0.0` in Docker                                                |
-| `PORT`                               | HTTP port. Defaults to `3000` and can be supplied by a hosting platform                                                |
-| `LOG_LEVEL`                          | Pino level. Defaults to `info`                                                                                         |
-| `JWT_SECRET`                         | Required for the API. Use 32 random bytes encoded as unpadded base64url. Provision a different secret per environment. |
-| `JWT_TTL_SECONDS`                    | Access-token lifetime, from 60 to 28800 seconds. Defaults to 3600.                                                     |
-| `ENABLE_EVAL_ENDPOINTS`              | Exact `true` registers unauthenticated evaluation provisioning. Defaults to `false`.                                   |
-| `POSTGRES_USER`, `POSTGRES_DB`       | Compose database initialization. Both default to `tomato_live`                                                         |
-| `POSTGRES_PASSWORD`, `POSTGRES_PORT` | Compose password and published port. Password required, port defaults to `5433`                                        |
+| Variable                             | Purpose                                                                                                                    |
+| ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------- |
+| `DATABASE_URL`                       | Required PostgreSQL connection URL for the API and migration job                                                           |
+| `HOST`                               | Listen address. Defaults to `127.0.0.1` locally and `0.0.0.0` in Docker                                                    |
+| `PORT`                               | HTTP port. Defaults to `3000` and can be supplied by a hosting platform                                                    |
+| `LOG_LEVEL`                          | Pino level. Defaults to `info`                                                                                             |
+| `JWT_SECRET`                         | Required for the API. Use 32 random bytes encoded as unpadded base64url. Provision a different secret per environment.     |
+| `JWT_TTL_SECONDS`                    | Access-token lifetime, from 60 to 28800 seconds. Defaults to 3600.                                                         |
+| `PAYMENT_WEBHOOK_SECRET`             | Required nonblank UTF-8 string for the API and simulator. Use the provider's exact value only in its intended environment. |
+| `PAYMENT_WEBHOOK_TOLERANCE_SECONDS`  | Nonnegative safe integer. Defaults to 300 seconds in either direction, inclusive.                                          |
+| `PAYMENT_API_URL`                    | Simulator only. Defaults to `http://127.0.0.1:3000`.                                                                       |
+| `ENABLE_EVAL_ENDPOINTS`              | Exact `true` registers unauthenticated evaluation provisioning. Defaults to `false`.                                       |
+| `POSTGRES_USER`, `POSTGRES_DB`       | Compose database initialization. Both default to `tomato_live`                                                             |
+| `POSTGRES_PASSWORD`, `POSTGRES_PORT` | Compose password and published port. Password required, port defaults to `5433`                                            |
 
 The Compose database user and password initialize a fresh volume. Changing them in `.env` after initialization also requires changing the database credentials. `docker compose stop db` stops the database and preserves its volume.
 
@@ -65,12 +69,12 @@ Use `pnpm` directly when the pinned version is active, or prefix it with `corepa
 
 ### API container
 
-To use the development database from the built image, start `db` with Compose. Set `DATABASE_URL` and `JWT_SECRET` in your shell through your local secret configuration. Use the database credentials from `.env` with `db:5432` as the host and port. The Docker commands forward those variables by name and join the development database network.
+To use the development database from the built image, start `db` with Compose. Set `DATABASE_URL`, `JWT_SECRET` and `PAYMENT_WEBHOOK_SECRET` in your shell through your local secret configuration. Use the database credentials from `.env` with `db:5432` as the host and port. The Docker commands forward those variables by name and join the development database network.
 
 ```sh
 docker build -t tomato-live-api .
 docker run --rm --network tomato-live_default --env DATABASE_URL tomato-live-api node apps/api/dist/db/migrate.js
-docker run --rm --network tomato-live_default --env DATABASE_URL --env JWT_SECRET -p 127.0.0.1:3000:3000 tomato-live-api
+docker run --rm --network tomato-live_default --env DATABASE_URL --env JWT_SECRET --env PAYMENT_WEBHOOK_SECRET --env PAYMENT_WEBHOOK_TOLERANCE_SECONDS -p 127.0.0.1:3000:3000 tomato-live-api
 ```
 
 ### Current endpoints
@@ -87,11 +91,26 @@ docker run --rm --network tomato-live_default --env DATABASE_URL --env JWT_SECRE
 | `POST /api/eval/actors`       | `200` with actor IDs and tokens when enabled, otherwise `404`                                    |
 | `POST /api/orders`            | Customer checkout with `Idempotency-Key`. `201` for creation and `200` for an equivalent replay. |
 | `GET /api/orders/:id`         | `200` with current state for the owning customer, owning restaurant or admin.                    |
+| `POST /api/payments/webhook`  | Authenticates X-Signature over the original bytes. One settlement per event and per order.       |
 | `POST /api/orders/:id/status` | `200` after a permitted transition. `409` for a state conflict.                                  |
 
 The local Swagger UI is available at [localhost:3000/docs](http://localhost:3000/docs). App errors include `error.code`, `error.message` and `error.request_id`. Responses expose that same server-generated ID in `X-Request-ID`.
 
-Order amounts use integer INR paise. New orders have payment status `PENDING`. An acceptance attempt returns `409 PAYMENT_REQUIRED` until a future payment integration confirms payment. See the [order request examples and permissions](docs/API_CONTRACT.md#implemented-order-endpoints).
+Order amounts use integer INR paise. New orders have payment status `PENDING`. An acceptance attempt returns `409 PAYMENT_REQUIRED` until the signed webhook confirms payment. See the [order request examples and permissions](docs/API_CONTRACT.md#implemented-order-endpoints).
+
+### Simulate a local payment
+
+Start the migrated API with the local key above. Set `$orderId` to an existing unpaid order UUID and use its exact total in paise. Run in a second PowerShell window from the repository root.
+
+```powershell
+corepack pnpm payment:simulate --order $orderId --amount 29800
+```
+
+The simulator generates a unique event ID. To test replay on another unpaid order, supply the same `--event evt_example_001` on both attempts. Expect HTTP 200 then 409 and a nonzero exit on rejection. Use `--url http://127.0.0.1:3001` to override the configured loopback address. The simulator refuses redirects and prints only status or fixed usage guidance. It reads the key from the environment or ignored local file. Keep deployment keys out of local shells.
+
+Read the order as the customer and verify `PLACED` and `SUCCEEDED`. The owning restaurant can now post `ACCEPTED`, then `READY`. See the [payment contract](docs/API_CONTRACT.md#signed-payment-webhook) for cancellation and duplicate handling.
+
+To exercise the whole flow in isolation, run `docker build -t tomato-live-api:smoke .` then `corepack pnpm payment:smoke`. This uses a temporary network, PostGIS, fresh random credentials, migrations, real HTTP and the simulator. CI repeats it without deployment secrets.
 
 ## Completion matrix
 
@@ -104,7 +123,7 @@ Order amounts use integer INR paise. New orders have payment status `PENDING`. A
 | M3 geospatial rider availability                                       | Planned                                                            |
 | M4 durable dispatch and offers                                         | Phase 2 persists the READY handoff. Worker and offers are planned. |
 | M5 authenticated SSE tracking                                          | Planned                                                            |
-| M6 signed payment webhooks                                             | Planned                                                            |
+| M6 signed payment webhooks                                             | Phase 3. Signed settlement, replay rejection and refund review.    |
 | M7 grounded AI support                                                 | Planned                                                            |
 | G1 dispatch race tests and G2 simulator                                | Planned                                                            |
 | Bonuses, operations dashboard and actor workflows                      | Planned                                                            |
