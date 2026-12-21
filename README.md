@@ -1,6 +1,6 @@
 # Tomato Live
 
-Tomato Live is an order dispatch and live delivery tracking backend for a single city. The Fastify API provides health probes, Swagger, account login, protected identity reads and optional evaluator provisioning backed by PostgreSQL and PostGIS. See the [architecture](ARCHITECTURE.md) and [assessment requirements](docs/REQUIREMENTS.md) for the planned product.
+Tomato Live is an order dispatch and live delivery tracking backend for a single city. The Fastify API provides health probes, Swagger, account login, protected identity reads, evaluator provisioning and an authenticated order lifecycle backed by PostgreSQL and PostGIS. See the [architecture](ARCHITECTURE.md) and [assessment requirements](docs/REQUIREMENTS.md).
 
 ## Local setup
 
@@ -75,34 +75,39 @@ docker run --rm --network tomato-live_default --env DATABASE_URL --env JWT_SECRE
 
 ### Current endpoints
 
-| Route                   | Behavior                                                                         |
-| ----------------------- | -------------------------------------------------------------------------------- |
-| `GET /health`           | `200` with `{ "status": "ok" }` as long as the process can serve requests        |
-| `GET /ready`            | `200` with `{ "status": "ready" }` when PostgreSQL and PostGIS respond, or `503` |
-| `GET /docs`             | Swagger UI                                                                       |
-| `GET /docs/json`        | OpenAPI JSON                                                                     |
-| `POST /api/auth/login`  | `200` with an access token and safe actor data for a seeded account              |
-| `GET /api/auth/me`      | `200` with the bearer token holder's identity                                    |
-| `GET /api/actors/:id`   | `200` for the actor or an admin, subject to resource availability                |
-| `POST /api/eval/actors` | `200` with actor IDs and tokens when enabled, otherwise `404`                    |
+| Route                         | Behavior                                                                                         |
+| ----------------------------- | ------------------------------------------------------------------------------------------------ |
+| `GET /health`                 | `200` with `{ "status": "ok" }` as long as the process can serve requests                        |
+| `GET /ready`                  | `200` with `{ "status": "ready" }` when PostgreSQL and PostGIS respond, or `503`                 |
+| `GET /docs`                   | Swagger UI                                                                                       |
+| `GET /docs/json`              | OpenAPI JSON                                                                                     |
+| `POST /api/auth/login`        | `200` with an access token and safe actor data for a seeded account                              |
+| `GET /api/auth/me`            | `200` with the bearer token holder's identity                                                    |
+| `GET /api/actors/:id`         | `200` for the actor or an admin, subject to resource availability                                |
+| `POST /api/eval/actors`       | `200` with actor IDs and tokens when enabled, otherwise `404`                                    |
+| `POST /api/orders`            | Customer checkout with `Idempotency-Key`. `201` for creation and `200` for an equivalent replay. |
+| `GET /api/orders/:id`         | `200` with current state for the owning customer, owning restaurant or admin.                    |
+| `POST /api/orders/:id/status` | `200` after a permitted transition. `409` for a state conflict.                                  |
 
 The local Swagger UI is available at [localhost:3000/docs](http://localhost:3000/docs). App errors include `error.code`, `error.message` and `error.request_id`. Responses expose that same server-generated ID in `X-Request-ID`.
 
+Order amounts use integer INR paise. New orders have payment status `PENDING`. An acceptance attempt returns `409 PAYMENT_REQUIRED` until a future payment integration confirms payment. See the [order request examples and permissions](docs/API_CONTRACT.md#implemented-order-endpoints).
+
 ## Completion matrix
 
-| Area                                                                   | Status                                                       |
-| ---------------------------------------------------------------------- | ------------------------------------------------------------ |
-| Workspace, API probes, OpenAPI, PostGIS, migrations, containers and CI | Phase 0                                                      |
-| M1 authentication, role/ownership guards and identity route validation | Phase 1. Business route policies and validation are pending. |
-| Evaluation actor provisioning                                          | Phase 1                                                      |
-| M2 order state and idempotency                                         | Planned                                                      |
-| M3 geospatial rider availability                                       | Planned                                                      |
-| M4 durable dispatch and offers                                         | Planned                                                      |
-| M5 authenticated SSE tracking                                          | Planned                                                      |
-| M6 signed payment webhooks                                             | Planned                                                      |
-| M7 grounded AI support                                                 | Planned                                                      |
-| G1 dispatch race tests and G2 simulator                                | Planned                                                      |
-| Bonuses, operations dashboard and actor workflows                      | Planned                                                      |
+| Area                                                                   | Status                                                             |
+| ---------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| Workspace, API probes, OpenAPI, PostGIS, migrations, containers and CI | Phase 0                                                            |
+| M1 authentication, role/ownership guards and identity route validation | Phase 1. Phase 2 applies these controls to orders.                 |
+| Evaluation actor provisioning                                          | Phase 1                                                            |
+| M2 order state and idempotency                                         | Phase 2. Pickup and delivery await verified assignments.           |
+| M3 geospatial rider availability                                       | Planned                                                            |
+| M4 durable dispatch and offers                                         | Phase 2 persists the READY handoff. Worker and offers are planned. |
+| M5 authenticated SSE tracking                                          | Planned                                                            |
+| M6 signed payment webhooks                                             | Planned                                                            |
+| M7 grounded AI support                                                 | Planned                                                            |
+| G1 dispatch race tests and G2 simulator                                | Planned                                                            |
+| Bonuses, operations dashboard and actor workflows                      | Planned                                                            |
 
 ### Test logins
 

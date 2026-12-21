@@ -2,7 +2,7 @@
 
 ## Official routes
 
-The order, rider, payment and support routes are planned. Evaluation provisioning and Swagger UI are implemented. [Evaluator hook examples](REQUIREMENTS.md#evaluator-hooks) preserve the documented requests and responses.
+The three order routes, evaluation provisioning and Swagger UI are implemented. Tracking, rider, payment and support routes are planned. [Evaluator hook examples](REQUIREMENTS.md#evaluator-hooks) preserve the documented requests and responses.
 
 | Method | Path                                     | Official details                                                                                                                                                            |
 | ------ | ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -40,9 +40,45 @@ Fastify's default Ajv setup coerces input types and can remove properties from c
 - Each call writes new actors with its own provenance UUID. Those UUIDs support cleanup and diagnostics. Actors from separate calls can interact once the business routes exist. The hook issues the same short-lived bearer token as login, with no password or admin actor.
 - Proposal for dispatch tests is a fresh evaluation database per simulation run, with all calls for that run sharing the database. An enabled, long-lived evaluation environment will need an explicit operator process for identifying and deactivating stale fixtures before dispatch tests. Existing fixtures persist until an operator acts.
 
-## Proposed application defaults
+## Implemented order endpoints
 
-These decisions need confirmation before the relevant business work. Use integer monetary values in an explicit currency unit. Prefer opaque IDs and UTC timestamps. Scope idempotency keys by authenticated customer and compare the normalized request for repeated keys. Use the Phase 0 machine-readable error envelope for application errors. Use least-privilege role and ownership rules. Pending agreement, allow cancellation only before pickup and define the actor permissions, payment handling, reservation release and terminal state together.
+All three routes require an active actor's bearer token. Requests and responses use snake_case JSON. A successful order response is unwrapped and contains `id`, `status`, `total`, `restaurant_id`, `payment_status`, `currency`, `items`, `created_at`, `updated_at` and `refund_required`. IDs are UUIDs and timestamps are ISO 8601 UTC. Location snapshots and customer identity are kept in PostgreSQL.
+
+**POST /api/orders** accepts either of the following bodies. The authenticated customer supplies the customer identity. Pickup always comes from the active restaurant profile.
+
+```json
+{
+  "restaurant_id": "914f1782-9a87-4c86-8fa2-383caff1540c",
+  "items": [{ "name": "Margherita Pizza", "quantity": 2, "unit_price": 14900 }],
+  "delivery_location": { "lat": 23.0225, "lng": 72.5714 }
+}
+```
+
+```json
+{ "restaurant_id": "914f1782-9a87-4c86-8fa2-383caff1540c", "total": 29800 }
+```
+
+- INR paise is provisional. The bounds are 1–10,000,000 paise per order, 1–1,000,000 paise per unit, 1–100 units per line, and 1–50 lines when `items` is present. Names have at most 120 characters and must contain text. The total must equal the calculated sum when both fields appear. Total-only orders have an empty `items` response. Client prices and total-only requests serve mock commerce. Real checkout requires authoritative menu pricing.
+- An omitted delivery location uses the persisted customer default. Missing defaults require explicit delivery coordinates. Latitude is −90 to 90 and longitude is −180 to 180. Unknown fields, nulls where a value is required, and numeric strings are rejected. Creation accepts at most 32 KiB.
+- Send one case-sensitive `Idempotency-Key` with 1–128 characters from `A–Z a–z 0–9 . _ ~ -`. Empty values, whitespace within the parsed value, multiple headers and comma-joined values are invalid. HTTP framing whitespace can be removed by the transport parser. Keys are scoped to the customer and retained for the life of the order, with no TTL.
+- First creation returns `201` with `PLACED` and `PENDING`. Equivalent retries return `200` and the same creation result, including its original status, payment status and timestamps. JSON key order, UUID letter case, surrounding item-name whitespace and redundant matching totals are normalized. Line order is significant. Explicit delivery and omitted delivery are distinct even when the coordinates happen to match. Stored profile coordinates are excluded from request identity. Reuse with a changed request returns `409 IDEMPOTENCY_CONFLICT`.
+- Invalid input returns `400 VALIDATION_ERROR`. A missing or inactive restaurant returns `404 RESTAURANT_NOT_FOUND`. Non-customers receive `403 FORBIDDEN`.
+
+**GET /api/orders/:id** returns `200` with the current order. The owning customer, the owning restaurant and admins may read it. Missing orders and foreign customer or restaurant orders share `404 ORDER_NOT_FOUND`. In Phase 2, rider requests return `403 ASSIGNMENT_REQUIRED` independently of resource existence.
+
+**POST /api/orders/:id/status** takes `{"status":"ACCEPTED"}` or a cancellation such as `{"status":"CANCELLED","reason":"Kitchen closed"}`. The body limit is 2 KiB. Success returns `200` with the updated order.
+
+| Transition                      | Authority and preconditions                                                                                                            |
+| ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `PLACED → ACCEPTED → READY`     | Owning restaurant. Each step requires `SUCCEEDED` payment. READY records a durable dispatch request.                                   |
+| `READY → PICKED_UP → DELIVERED` | Active verified assignment for the authenticated rider. Assignment verification is pending, so the HTTP routes deny riders in Phase 2. |
+| `PLACED → CANCELLED`            | Owning customer, owning restaurant or admin.                                                                                           |
+| `ACCEPTED → CANCELLED`          | Owning restaurant or admin.                                                                                                            |
+| `READY → CANCELLED`             | Admin. The pending dispatch request is invalidated in the same transaction.                                                            |
+
+An admin must supply a meaningful cancellation reason. Other eligible actors may omit it. Supplied reasons are trimmed, bounded to 240 characters and reject control characters. A paid cancellation leaves the payment status intact and sets `refund_required` to indicate a review obligation. Both `DELIVERED` and `CANCELLED` are terminal. Repeats, skips and backwards moves return `409 INVALID_ORDER_TRANSITION` or `409 ORDER_ALREADY_TERMINAL`. Restaurant transitions with pending or failed payment return `409 PAYMENT_REQUIRED`. Role mismatches return `403` and foreign order IDs use the read route's concealment policy.
+
+All routes return `401` for missing or invalid authentication, `400` for invalid path or request data, and generic `500` for unexpected errors. Write routes may return `413` or `415` for body or media type errors. The order payloads, monetary units, limits, role rules, replay status and error semantics above are provisional application defaults.
 
 ## Open evaluator questions
 

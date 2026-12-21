@@ -18,6 +18,30 @@ Argon2id hashes use 19 MiB of memory, two passes and parallelism of one. Wrong p
 
 Evaluator provisioning assigns UUIDs before insertion and does one bulk write per nonempty table in one transaction. Token signing runs before commit, and the HTTP success response is sent after commit. A failed write or signature rolls back the actors and profiles. Each call stamps a new batch UUID for provenance. Roles and ownership determine access across batches. See the [evaluation contract and assumptions](docs/API_CONTRACT.md#evaluation-fixture-assumptions).
 
+## Implemented in Phase 2
+
+```mermaid
+stateDiagram-v2
+    [*] --> PLACED
+    PLACED --> ACCEPTED: owning restaurant, paid
+    ACCEPTED --> READY: owning restaurant, paid
+    READY --> PICKED_UP: verified rider assignment
+    PICKED_UP --> DELIVERED: verified rider assignment
+    PLACED --> CANCELLED: customer, restaurant or admin
+    ACCEPTED --> CANCELLED: restaurant or admin
+    READY --> CANCELLED: admin
+    DELIVERED --> [*]
+    CANCELLED --> [*]
+```
+
+Migration `0003_orders` adds orders, line items, creation keys, append-only application history and dispatch requests. Customer and restaurant foreign keys reference role-specific profiles. The order snapshots carry PostGIS WGS 84 pickup and delivery points. Monetary totals and line prices use bounded integer INR paise. Creation facts and items are immutable through the order API. The composite item and event keys serve ordered per-order reads. A partial dispatch index orders pending work by creation time.
+
+Creation reserves `(customer_id, idempotency_key)` with a targeted `INSERT … ON CONFLICT DO NOTHING`. The deferred order foreign key permits the reservation before the order exists and rejects an incomplete commit. A competing transaction waits for the unique key winner. After a conflict, a separate Read Committed statement can see the committed key even if the insert's original snapshot could not. The transaction commits the order, items, key and initial event together. A rollback releases the key for another attempt. Replay uses the stored normalized-request digest and reconstructs the original response from immutable facts and initial defaults. Preserve those defaults for existing records when evolving the contract. [PostgreSQL transaction isolation](https://www.postgresql.org/docs/17/transaction-iso.html).
+
+Status writes lock the order first and evaluate one transition policy against the row returned under lock. That row supplies ownership, lifecycle and payment state. The update and next numbered event commit together. For READY, the same transaction adds one dispatch request referencing that READY event. Paid cancellation records actor, previous state, time and reason in history, keeps payment evidence and marks refund review outstanding.
+
+The future worker can discover committed pending requests after downtime. It must lock the order before related rows, then recheck both READY status and handoff eligibility under lock before assigning. Cancellation invalidates a READY handoff in the same transaction and will release reservations or assignments there once those tables exist. Future payment writers must take the same order lock before changing payment state. A later payment integration will also need a policy for successful payment arriving after cancellation. Rider routes fail closed until a trusted assignment lookup can supply evidence.
+
 ## Planned system
 
 ```mermaid
@@ -45,16 +69,13 @@ The API and worker will have separate entry points and share domain modules. Bot
 
 | Record                       | Relationship and purpose                                                                                                                    |
 | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| Orders                       | Each belongs to a customer and a restaurant. Stores order lifecycle, destination and integer total with an explicit currency unit.          |
-| Order idempotency records    | Unique by actor and key. Link a canonical request fingerprint and the original outcome to an order.                                         |
 | Payments and webhook events  | Payments link to orders and keep separate status and amount. Webhook event IDs are unique.                                                  |
 | Rider locations              | One latest-position row per rider, with coordinates and server-received time.                                                               |
 | Jobs, offers and assignments | Jobs link to orders. Offers reserve capacity for a rider and order until expiry or acceptance. Assignments record active and released work. |
-| Order events                 | Durable sequence of committed changes for replay and tracking notifications.                                                                |
 
 ### Queue and concurrency
 
-Commit a ready order and its durable dispatch job in one transaction. The worker owns matching and uses an indexed query for nearby riders. Use queue row locks and consider `FOR UPDATE SKIP LOCKED` for concurrent claims. Recover interrupted work through database-backed claims with expiring leases and retry rules. Use a stable business lock order across offer creation, acceptance, expiration and capacity release. Lock the relevant order and rider state and use uniqueness constraints to prevent two active assignments for one order. Active assignments plus active reservations must stay within capacity. Evaluate offer expiry with a database timestamp obtained after acquiring the relevant locks. Releasing a reservation and enqueueing a replacement attempt must commit together.
+The future worker owns matching and uses an indexed query for nearby riders. Consider `FOR UPDATE SKIP LOCKED` for concurrent claims while preserving the order-first lock convention. Recover interrupted work through database-backed claims with expiring leases and retry rules. Use a stable business lock order across offer creation, acceptance, expiration and capacity release. Lock the relevant order and rider state and use uniqueness constraints to prevent two active assignments for one order. Active assignments plus active reservations must stay within capacity. Evaluate offer expiry with a database timestamp obtained after acquiring the relevant locks. Releasing a reservation and enqueueing a replacement attempt must commit together.
 
 ### Location and tracking
 

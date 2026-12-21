@@ -15,7 +15,22 @@ Seed demo accounts and log in as a customer. Call `/api/auth/me` and read the sa
 7. **Why longitude first in PostGIS?** `ST_MakePoint` takes Cartesian X and Y. In WGS 84, X is longitude and Y is latitude. Setting SRID 4326 and using geography lets PostGIS measure and project in meters.
 8. **Can actors provisioned by separate calls work together?** Each call generates fresh actor IDs and tags them with a batch UUID. The tag supports provenance, while the authorization policies use role and resource ownership.
 9. **How do admins get accounts?** An operator supplies separate local secrets to an explicit seed command. The public API only authenticates existing accounts. Evaluator input supports only customer, restaurant and rider counts.
-10. **How will order routes enforce ownership?** Each route will check the operation's allowed roles and constrain database access by the appropriate stored customer, restaurant or assigned rider ID. Mutations will apply these checks with the state transition in the same transaction. Admin access needs a separate grant for each policy.
+10. **How do order routes enforce ownership?** The order policies compare the verified principal to the stored customer or restaurant ID. Admin read and cancellation are explicit grants. Rider access requires verified assignment evidence.
+
+## Phase 2 interview questions
+
+Create an order through Swagger or with the [API examples](API_CONTRACT.md#implemented-order-endpoints). Repeat the request with the same key, then change an item quantity and retry. Show the original response on replay, the conflict for the changed request and the current state through GET. The real PostGIS suite demonstrates paid acceptance, READY, cancellation and failure injection with isolated fixtures.
+
+1. **Why use a state machine?** One policy defines legal steps, terminal states and permissions. Route handling and persistence share those decisions.
+2. **Why separate payment and order status?** Financial settlement and fulfillment change independently. A cancelled order can still have a successful charge and an outstanding refund obligation.
+3. **Why scope the key by customer?** Different customers can choose the same key independently. The authenticated identity also prevents one customer's key from retrieving another customer's order.
+4. **Why is a pre-insert check insufficient?** Two sessions can both observe an absent key. A PostgreSQL unique constraint arbitrates the insert across concurrent sessions and processes.
+5. **How do concurrent creates yield one order?** The winning insert reserves its key through commit. Contenders wait for commit or rollback, then replay, conflict or acquire the key after a rollback. The follow-up read uses a fresh Read Committed snapshot.
+6. **Why lock transitions?** The decision depends on the current order and payment row. A contender waits and evaluates the new committed state, so duplicate or contradictory events cannot both commit.
+7. **How does the READY handoff survive downtime?** It is a PostgreSQL row committed with the READY update and event. A restarted worker can find it and recheck eligibility under the order lock.
+8. **How does failed payment block acceptance?** The policy requires `SUCCEEDED` under lock on both restaurant steps. Pending or failed payment returns `PAYMENT_REQUIRED` without a state or event change.
+9. **What can future AI support learn from history?** Authorized event history supplies the observed state sequence, timestamps and recorded cancellation reason for grounded answers. The sequence also identifies the last committed milestone.
+10. **What does rollback protect?** A failed write discards related changes in the same transaction. A failed initial event releases the creation key, and a failed dispatch insert restores ACCEPTED with no READY event.
 
 ## Questions to practice
 
@@ -29,6 +44,6 @@ Seed demo accounts and log in as a customer. Call `/api/auth/me` and read the sa
 
 **What connects an HTTP error to a log line?** Fastify generates a UUID for each request and includes it in the request logger, response header and error envelope. The log serializers record method, status and short error codes while excluding raw credentials, body data and exception messages.
 
-**What will enforce dispatch correctness later?** Order readiness and job insertion will be atomic. Queue claims coordinate workers, while separate business locks and database constraints will guard reservations, assignments and capacity. The acceptance transaction will read database time after locking the relevant state. Dispatch and its race tests are planned.
+**What will enforce dispatch correctness later?** Order readiness and handoff insertion already commit together. Future queue claims coordinate workers, while business locks and database constraints guard reservations, assignments and capacity. Offer acceptance will read database time after locking the relevant state.
 
 **How do the remaining features fit?** [Architecture](../ARCHITECTURE.md#planned-system) describes authorized order and payment state, location lookup, the worker, SSE replay and grounded AI support. The [API contract](API_CONTRACT.md) lists decisions that need evaluator confirmation before implementation.

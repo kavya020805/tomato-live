@@ -30,6 +30,10 @@
 | Product     | Premium responsive operations dashboard with a real map, live riders and data-backed metrics. Customer tracking, restaurant and rider workflows, and accessible, polished UI.                                                 |
 | Engineering | Docker deployment, persistent data, CI, structured logging, health and readiness, graceful shutdown, reproducible setup, documentation, AI usage log and walkthrough. Keep credentials out of the repository and git history. |
 
+## Phase 2 order verification
+
+M2 implements creation, authorized retrieval, the order transition policy and cancellation history. Verify one order, one initial event and one set of items across concurrent same-key requests. Verify a durable dispatch request on READY for the producer side of M4. The payment gate for M6 reads the persisted payment status under the order lock. Phase 2 tests use isolated paid database fixtures. Public payment confirmation, verified rider assignments and dispatch consumption remain future phases. See the [order API defaults and routes](API_CONTRACT.md#implemented-order-endpoints).
+
 ## Evaluator hooks
 
 Phase 1 implements the M1 identity foundation and verifies it against real PostgreSQL. Each future business route still needs its own role, ownership and validation policy before M1 is complete across the assessed API.

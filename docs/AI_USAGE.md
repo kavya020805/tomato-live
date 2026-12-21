@@ -1,5 +1,11 @@
 # AI usage log
 
+## 21 December 2026 — Phase 2
+
+The owner specified the order scope, provisional API and concurrency acceptance criteria. Codex implemented the migration and order module, chose a deferred foreign key for transactional key reservation, and documented normalization, replay and lock ordering. Codex used Kysely, Fastify and PostgreSQL documentation to verify the transaction and request-validation behavior.
+
+Codex wrote and ran Testcontainers cases covering real lock waits across separate API pools, transactional fault injection, profile changes and migration upgrades. A first integration run caught an event constraint that rejected a null reason on forward events. The constraint now explicitly permits a null reason and restricts supplied reasons to cancellation. Verification results and measured smoke runs are recorded in [progress](../PROGRESS.md).
+
 ## 21 December 2026 — Phase 1
 
 Codex implemented actor persistence, controlled login, live role and account checks, resource ownership and evaluator provisioning in the existing service. The owner provided the endpoint contract, constraints and required verification. Codex selected the profile foreign-key model, per-process login limits and fixture placement policy, and documented the trade-offs. Context7 was quota-limited, so Codex checked upstream plugin, validator and PostGIS documentation.

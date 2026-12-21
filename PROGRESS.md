@@ -1,5 +1,23 @@
 # Project progress
 
+## Phase 2 complete · 21 December 2026 IST
+
+- Migration `0003_orders` adds order and item snapshots, customer-scoped creation keys, ordered transition history and a durable READY handoff. The three order routes enforce bearer authentication, stored ownership and the centralized lifecycle. Public payment confirmation and rider assignment verification remain future integrations.
+- Frozen install, `pnpm check` including the production build, and `pnpm test:integration` passed. **96 unit and 65 integration tests passed**, with zero failures or skips. Real PostgreSQL tests covered a fresh database, live Phase 1 upgrade and migration reruns. The existing 410-actor evaluator test still verified every issued token.
+- Across two independent API pools, 100 identical requests produced one creation, 99 replays, one initial event and one item row. Twelve mixed requests sharing a key produced one creation, five replays and six expected conflicts. Two customers using a common key each received a separate order. Simultaneous acceptance and READY attempts each produced one success and one conflict, with one event per step and one handoff. The cancellation and acceptance race committed one eligible outcome with consistent history. Injected creation, history and dispatch write failures rolled back the corresponding changes. Retrying after removal of each failure succeeded.
+- Built the production API image. The isolated Docker run passed fresh migrations, a Phase 1 image upgrade, and reruns. **29 HTTP checks** across two API containers covered identity and evaluator endpoints, OpenAPI, order creation and replay, payment gating, ownership, READY, restart, and paid cancellation. The restart retained the READY handoff and original replay response. Both non-root containers exited successfully on SIGTERM. Test credentials, tokens and the checkout key were absent from API logs.
+- Dependency audit returned zero known vulnerabilities. Redacted Gitleaks scans of staged and outgoing changes found no leaks. `.env` remained ignored.
+- GitHub Actions passed on the implementation commit `dd1e73d`, including frozen install, format, lint, types, unit tests, real PostGIS integration and production build. [Phase 2 implementation workflow](https://github.com/kavya020805/tomato-live/actions/runs/50760768079).
+
+The focused smoke run used warmed Fastify injection across two independent pools connected to PostgreSQL 17.12 and PostGIS 3.7.0. Tests ran on Windows 11 x64, Intel Core i5-11400H, Docker Desktop Engine 29.6.2 with Linux amd64 containers, Node 24.24.0 and pnpm 10.34.10. Measurements include the full batch of injected requests and exclude setup and subsequent database assertions.
+
+| Concurrent workload | Attempted / successful | Expected conflicts / unexpected errors | Committed orders / initial events | Wall ms |       p50 / p95 / p99 ms |
+| ------------------- | ---------------------: | -------------------------------------: | --------------------------------: | ------: | -----------------------: |
+| One shared key      |              100 / 100 |                                  0 / 0 |                             1 / 1 |  377.24 | 291.90 / 373.58 / 376.73 |
+| Distinct keys       |              100 / 100 |                                  0 / 0 |                         100 / 100 |  269.31 | 183.58 / 267.92 / 268.23 |
+
+The [order contract](docs/API_CONTRACT.md#implemented-order-endpoints) records provisional checkout payloads, INR paise, replay behavior and cancellation permissions pending evaluator confirmation.
+
 ## Phase 1 complete · 21 December 2026 IST
 
 - Migration `0002_identity` adds four actor roles, three role-specific profile tables and optional login credentials. Composite foreign keys reject a profile for the wrong role. Evaluation batch UUIDs record provenance. One typed Kysely client serves both probes and identity routes in each API process.
