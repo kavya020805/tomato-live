@@ -62,7 +62,7 @@ describe('Phase 0 routes', () => {
 
   it('generates request IDs and includes the same ID in a 404 response', async () => {
     const response = await app.inject({
-      url: '/api/orders',
+      url: '/not-a-route',
       headers: { 'x-request-id': 'untrusted-id' },
     });
     const other = await app.inject('/health');
@@ -93,9 +93,41 @@ describe('Phase 0 routes', () => {
       '/api/actors/{id}',
       '/api/auth/login',
       '/api/auth/me',
+      '/api/orders',
+      '/api/orders/{id}',
+      '/api/orders/{id}/status',
       '/health',
       '/ready',
     ]);
+    expect(document.paths['/api/orders']).toMatchObject({
+      post: {
+        security: [{ bearerAuth: [] }],
+        parameters: expect.arrayContaining([
+          expect.objectContaining({
+            in: 'header',
+            name: 'idempotency-key',
+            required: true,
+          }),
+        ]),
+        responses: {
+          200: expect.any(Object),
+          201: expect.any(Object),
+          409: expect.any(Object),
+        },
+      },
+    });
+    expect(document.paths['/api/orders/{id}']).toMatchObject({
+      get: {
+        security: [{ bearerAuth: [] }],
+        responses: { 200: expect.any(Object), 404: expect.any(Object) },
+      },
+    });
+    expect(document.paths['/api/orders/{id}/status']).toMatchObject({
+      post: {
+        security: [{ bearerAuth: [] }],
+        responses: { 200: expect.any(Object), 409: expect.any(Object) },
+      },
+    });
     const page = await app.inject('/docs');
     expect(page.statusCode).toBe(200);
     expect(page.body).toContain('Swagger UI');

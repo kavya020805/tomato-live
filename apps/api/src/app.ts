@@ -16,6 +16,7 @@ import { createLogger } from './logger.ts';
 import { jwtOptions } from './identity/auth.ts';
 import { registerEvaluationRoute } from './identity/evaluation.ts';
 import { registerIdentityRoutes } from './identity/routes.ts';
+import { registerOrderRoutes } from './orders/routes.ts';
 
 export function createApp(
   config: AppConfig,
@@ -61,12 +62,16 @@ export function createApp(
         title: 'Tomato Live API',
         version: '0.1.0',
         description:
-          'Tomato Live service probes, actor authentication and evaluation provisioning.',
+          'Tomato Live service probes, actor authentication, evaluation provisioning and orders.',
       },
       tags: [
         {
           name: 'Identity',
           description: 'Actor authentication and authorized reads',
+        },
+        {
+          name: 'Orders',
+          description: 'Idempotent order creation and authorized lifecycle',
         },
         ...(config.enableEvalEndpoints
           ? [
@@ -91,6 +96,7 @@ export function createApp(
   // Register routes after Swagger so its onRoute hook can discover them.
   app.register(async (routes) => {
     await registerIdentityRoutes(routes, database.db);
+    routes.register(async (orders) => registerOrderRoutes(orders, database.db));
     if (config.enableEvalEndpoints)
       registerEvaluationRoute(routes, database.db);
     routes.get(
