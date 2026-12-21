@@ -106,6 +106,11 @@ describe('orders on real PostgreSQL and PostGIS', () => {
     expect(upgraded.results).toEqual([
       { migrationName: '0003_orders', direction: 'Up', status: 'Success' },
       { migrationName: '0004_payments', direction: 'Up', status: 'Success' },
+      {
+        migrationName: '0005_rider_locations',
+        direction: 'Up',
+        status: 'Success',
+      },
     ]);
     expect(await migrateToLatest(db)).toEqual({ results: [] });
     await db

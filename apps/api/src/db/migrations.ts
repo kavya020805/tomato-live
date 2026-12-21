@@ -4,6 +4,7 @@ import type { DatabaseTables } from './database.ts';
 import * as identity from './0002-identity.ts';
 import * as payments from './0004-payments.ts';
 import * as orders from './0003-orders.ts';
+import * as locations from './0005-rider-locations.ts';
 
 const provider: MigrationProvider = {
   async getMigrations() {
@@ -16,6 +17,7 @@ const provider: MigrationProvider = {
       '0002_identity': identity,
       '0003_orders': orders,
       '0004_payments': payments,
+      '0005_rider_locations': locations,
     };
   },
 };

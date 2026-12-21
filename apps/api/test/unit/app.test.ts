@@ -97,9 +97,16 @@ describe('Phase 0 routes', () => {
       '/api/orders/{id}',
       '/api/orders/{id}/status',
       '/api/payments/webhook',
+      '/api/riders/{id}/location',
       '/health',
       '/ready',
     ]);
+    expect(document.paths['/api/riders/{id}/location']).toMatchObject({
+      post: {
+        security: [{ bearerAuth: [] }],
+        responses: { 200: expect.any(Object), 409: expect.any(Object) },
+      },
+    });
     expect(document.paths['/api/payments/webhook']).toMatchObject({
       post: {
         security: [],
