@@ -69,6 +69,8 @@ Use `pnpm` directly when the pinned version is active, or prefix it with `corepa
 
 ### API container
 
+For a managed container or VPS with persistent PostgreSQL, see the [deployment runbook](docs/DEPLOYMENT.md).
+
 To use the development database from the built image, start `db` with Compose. Set `DATABASE_URL`, `JWT_SECRET` and `PAYMENT_WEBHOOK_SECRET` in your shell through your local secret configuration. Use the database credentials from `.env` with `db:5432` as the host and port. The Docker commands forward those variables by name and join the development database network.
 
 ```sh

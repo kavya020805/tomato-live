@@ -1,0 +1,62 @@
+name: tomato-live-production
+
+services:
+  db:
+    image: postgis/postgis:17-3.7@sha256:09c7e577b69120e6895815344fde4ab2dbf985e499175354c36806dd36a26d28
+    platform: linux/amd64
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-tomato_live}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in the deployment environment}
+      POSTGRES_DB: ${POSTGRES_DB:-tomato_live}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          PGPASSWORD="$${POSTGRES_PASSWORD}" psql -X -w -h 127.0.0.1
+          -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}" -v ON_ERROR_STOP=1
+          -Atc 'SELECT postgis_lib_version()' > /dev/null
+      interval: 5s
+      timeout: 3s
+      retries: 15
+      start_period: 10s
+    logging: &bounded-logs
+      driver: local
+
+  api:
+    image: ${TOMATO_API_IMAGE:-tomato-live-api:production}
+    platform: linux/amd64
+    build: .
+    restart: unless-stopped
+    stop_grace_period: 30s
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in the deployment environment}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in the deployment environment}
+      PAYMENT_WEBHOOK_SECRET: ${PAYMENT_WEBHOOK_SECRET:?Set PAYMENT_WEBHOOK_SECRET in the deployment environment}
+      HOST: 0.0.0.0
+      PORT: ${PORT:-3000}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      JWT_TTL_SECONDS: ${JWT_TTL_SECONDS:-3600}
+      PAYMENT_WEBHOOK_TOLERANCE_SECONDS: ${PAYMENT_WEBHOOK_TOLERANCE_SECONDS:-300}
+      ENABLE_EVAL_ENDPOINTS: ${ENABLE_EVAL_ENDPOINTS:-false}
+    ports:
+      - '127.0.0.1:${TOMATO_API_PORT:-3000}:${PORT:-3000}'
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:' + process.env.PORT + '/ready').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+    logging: *bounded-logs
+
+volumes:
+  postgres_data:

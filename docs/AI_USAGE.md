@@ -1,5 +1,11 @@
 # AI usage log
 
+## 21 December 2026 — Phase 3.5
+
+The owner specified the deployment architecture, audit scope, measurements and local-only verification. Codex reviewed the Docker build, startup, PostgreSQL driver and CI, chose a standalone production Compose file with a private database and loopback API, and wrote the deployment runbook. Codex used Context7, upstream references and the installed driver source to check verified TLS and pool behavior.
+
+Codex ran a fresh image build, the existing signed payment smoke and automated suites, and used temporary local fixtures to measure resources and verify container replacement, shutdown and certificate rejection. The [deployment runbook](DEPLOYMENT.md#measured-resources) records observations and sizing assumptions. No hosting resources were provisioned.
+
 ## 21 December 2026 — Phase 3
 
 The owner provided the payment contract, security constraints, duplicate policy and race scenarios. Codex inspected the existing order lock and payment gate, consulted Fastify, Node and PostgreSQL documentation, and implemented the scoped raw parser, signature verification, settlement ledger, simulation tool and tests. The implementation uses one success-only receipt per order and retains the existing lifecycle version.

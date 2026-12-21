@@ -1,5 +1,13 @@
 # Project progress
 
+## Phase 3.5 complete locally · 21 December 2026 IST
+
+- Added a standalone production Compose file for a VPS with a persistent private PostgreSQL volume, a loopback-only API port, health checks, bounded logs and restart policies. The [deployment runbook](docs/DEPLOYMENT.md) covers migration-first rollout, verified TLS, HTTPS, backup and rollback, and future worker, SSE and frontend hosting. No external deployment took place.
+- On Node 24.24.0 and pnpm 10.34.10, `pnpm check` and `pnpm test:integration` passed with 110 unit and 77 PostgreSQL/PostGIS integration tests, zero failures or skips. Both Compose files validated. A cache-free Linux amd64 image build and the existing signed HTTP payment smoke passed.
+- The isolated production Compose run verified UID 1000, runtime dependencies and native Argon2, no source mount or baked secret settings, external `PORT`, loopback API binding, no host DB port, health checks, fresh migrations and rerun, SIGTERM exit 0, safe logs, startup during a database outage, recovery and order persistence across API and database recreation. `sslmode=verify-full` with a mounted CA worked for the compiled migration runner and API. An untrusted server certificate and a hostname mismatch each returned API readiness HTTP 503.
+- Docker reported 87 MB and 250 MB image content, and 380 MB and 1 GB local image disk usage for the API and PostGIS respectively. Idle memory was 44–45 MiB API and 48–49 MiB database. A 5.66-second checkout workload sampled up to 98.61 MiB and 70.05 MiB respectively. Startup probes first succeeded at 2.73 s (`/health`), 2.86 s (`/ready`) and 6.56 s (fresh PostGIS). [Measurement conditions and limits](docs/DEPLOYMENT.md#measured-resources).
+- Managed database service, HTTPS host, evaluator isolation and retention, backup restore, and uptime monitoring remain release decisions. Hosted test results are available in [GitHub Actions](https://github.com/kavya020805/tomato-live/actions/workflows/ci.yml).
+
 ## Phase 3 complete · 21 December 2026 IST
 
 - Implemented M6 at `POST /api/payments/webhook`. Migration `0004_payments` adds a success-only ledger unique by event and order. Payment locks the order, verifies the paise total and commits evidence and `SUCCEEDED` together. Late settlements retain cancellation and flag refund review. No refund is issued. [Contract and provisional evaluator defaults](docs/API_CONTRACT.md#signed-payment-webhook).
