@@ -1,15 +1,21 @@
 # Tomato Live
 
-Tomato Live is an order dispatch and live delivery tracking backend for a single city. Phase 0 provides a runnable Fastify service, a PostgreSQL and PostGIS development database, a migration runner, and automated checks. See the [architecture](ARCHITECTURE.md) and [assessment requirements](docs/REQUIREMENTS.md) for the planned product.
+Tomato Live is an order dispatch and live delivery tracking backend for a single city. The Fastify API provides health probes, Swagger, account login, protected identity reads and optional evaluator provisioning backed by PostgreSQL and PostGIS. See the [architecture](ARCHITECTURE.md) and [assessment requirements](docs/REQUIREMENTS.md) for the planned product.
 
 ## Local setup
 
 Use Node.js `24.24.0` from `.node-version`, pnpm `10.34.10` from `package.json`, and Docker with Linux containers and Compose. On a machine with several Node installations, select the pinned version in your current shell. Corepack can run the pinned pnpm without installing a global shim.
 
-From the repository root, copy `.env.example` to `.env`. Set a local development password in `.env` and use the same password in `DATABASE_URL`. The example uses a public placeholder. Percent-encode reserved URL characters in the connection string.
+For a new local setup, copy `.env.example` to `.env` from the repository root. Set a local development password in `.env` and use the same password in `DATABASE_URL`. The example uses a public placeholder. Percent-encode reserved URL characters in the connection string.
 
-```sh
-cp .env.example .env
+```powershell
+if (!(Test-Path .env)) { Copy-Item .env.example .env }
+```
+
+Replace the JWT placeholder with a generated value. For a new local setup, this PowerShell command replaces only the example placeholder in the ignored file and produces no output.
+
+```powershell
+node --input-type=module -e "import {readFileSync,writeFileSync} from 'node:fs'; import {randomBytes} from 'node:crypto'; const file='.env'; const old=readFileSync(file,'utf8'); const marker='JWT_SECRET=replace-with-generated-local-signing-key'; if(old.split(/\r?\n/).includes(marker)) writeFileSync(file, old.replace(marker, 'JWT_SECRET='+randomBytes(32).toString('base64url')));"
 ```
 
 Then install dependencies, start PostgreSQL, apply migrations and start the API.
@@ -25,14 +31,17 @@ Compose uses `127.0.0.1:5433` for database access and persists data in the `post
 
 ### Environment
 
-| Variable                             | Purpose                                                                         |
-| ------------------------------------ | ------------------------------------------------------------------------------- |
-| `DATABASE_URL`                       | Required PostgreSQL connection URL for the API and migration job                |
-| `HOST`                               | Listen address. Defaults to `127.0.0.1` locally and `0.0.0.0` in Docker         |
-| `PORT`                               | HTTP port. Defaults to `3000` and can be supplied by a hosting platform         |
-| `LOG_LEVEL`                          | Pino level. Defaults to `info`                                                  |
-| `POSTGRES_USER`, `POSTGRES_DB`       | Compose database initialization. Both default to `tomato_live`                  |
-| `POSTGRES_PASSWORD`, `POSTGRES_PORT` | Compose password and published port. Password required, port defaults to `5433` |
+| Variable                             | Purpose                                                                                                                |
+| ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------- |
+| `DATABASE_URL`                       | Required PostgreSQL connection URL for the API and migration job                                                       |
+| `HOST`                               | Listen address. Defaults to `127.0.0.1` locally and `0.0.0.0` in Docker                                                |
+| `PORT`                               | HTTP port. Defaults to `3000` and can be supplied by a hosting platform                                                |
+| `LOG_LEVEL`                          | Pino level. Defaults to `info`                                                                                         |
+| `JWT_SECRET`                         | Required for the API. Use 32 random bytes encoded as unpadded base64url. Provision a different secret per environment. |
+| `JWT_TTL_SECONDS`                    | Access-token lifetime, from 60 to 28800 seconds. Defaults to 3600.                                                     |
+| `ENABLE_EVAL_ENDPOINTS`              | Exact `true` registers unauthenticated evaluation provisioning. Defaults to `false`.                                   |
+| `POSTGRES_USER`, `POSTGRES_DB`       | Compose database initialization. Both default to `tomato_live`                                                         |
+| `POSTGRES_PASSWORD`, `POSTGRES_PORT` | Compose password and published port. Password required, port defaults to `5433`                                        |
 
 The Compose database user and password initialize a fresh volume. Changing them in `.env` after initialization also requires changing the database credentials. `docker compose stop db` stops the database and preserves its volume.
 
@@ -44,6 +53,7 @@ Use `pnpm` directly when the pinned version is active, or prefix it with `corepa
 | ----------------------- | -------------------------------------------------------- |
 | `pnpm dev`              | Start the API and restart it on code changes             |
 | `pnpm db:migrate`       | Apply pending database migrations                        |
+| `pnpm seed:demo`        | Explicitly create four local demo accounts               |
 | `pnpm build`            | Compile API and migration entry points into `dist`       |
 | `pnpm start`            | Run the compiled API                                     |
 | `pnpm lint`             | Run ESLint                                               |
@@ -55,42 +65,90 @@ Use `pnpm` directly when the pinned version is active, or prefix it with `corepa
 
 ### API container
 
-To use the development database from the built image, start `db` with Compose and set `DATABASE_URL` in your shell. Use the credentials from `.env` with `db:5432` as the host and port in the URL. The Docker commands below forward that environment variable and join the development database network.
+To use the development database from the built image, start `db` with Compose. Set `DATABASE_URL` and `JWT_SECRET` in your shell through your local secret configuration. Use the database credentials from `.env` with `db:5432` as the host and port. The Docker commands forward those variables by name and join the development database network.
 
 ```sh
 docker build -t tomato-live-api .
 docker run --rm --network tomato-live_default --env DATABASE_URL tomato-live-api node apps/api/dist/db/migrate.js
-docker run --rm --network tomato-live_default --env DATABASE_URL -p 127.0.0.1:3000:3000 tomato-live-api
+docker run --rm --network tomato-live_default --env DATABASE_URL --env JWT_SECRET -p 127.0.0.1:3000:3000 tomato-live-api
 ```
 
 ### Current endpoints
 
-| Route            | Behavior                                                                         |
-| ---------------- | -------------------------------------------------------------------------------- |
-| `GET /health`    | `200` with `{ "status": "ok" }` as long as the process can serve requests        |
-| `GET /ready`     | `200` with `{ "status": "ready" }` when PostgreSQL and PostGIS respond, or `503` |
-| `GET /docs`      | Swagger UI                                                                       |
-| `GET /docs/json` | OpenAPI JSON                                                                     |
+| Route                   | Behavior                                                                         |
+| ----------------------- | -------------------------------------------------------------------------------- |
+| `GET /health`           | `200` with `{ "status": "ok" }` as long as the process can serve requests        |
+| `GET /ready`            | `200` with `{ "status": "ready" }` when PostgreSQL and PostGIS respond, or `503` |
+| `GET /docs`             | Swagger UI                                                                       |
+| `GET /docs/json`        | OpenAPI JSON                                                                     |
+| `POST /api/auth/login`  | `200` with an access token and safe actor data for a seeded account              |
+| `GET /api/auth/me`      | `200` with the bearer token holder's identity                                    |
+| `GET /api/actors/:id`   | `200` for the actor or an admin, subject to resource availability                |
+| `POST /api/eval/actors` | `200` with actor IDs and tokens when enabled, otherwise `404`                    |
 
 The local Swagger UI is available at [localhost:3000/docs](http://localhost:3000/docs). App errors include `error.code`, `error.message` and `error.request_id`. Responses expose that same server-generated ID in `X-Request-ID`.
 
 ## Completion matrix
 
-| Area                                                                   | Status  |
-| ---------------------------------------------------------------------- | ------- |
-| Workspace, API probes, OpenAPI, PostGIS, migrations, containers and CI | Phase 0 |
-| M1 authentication, authorization and business validation               | Planned |
-| M2 order state and idempotency                                         | Planned |
-| M3 geospatial rider availability                                       | Planned |
-| M4 durable dispatch and offers                                         | Planned |
-| M5 authenticated SSE tracking                                          | Planned |
-| M6 signed payment webhooks                                             | Planned |
-| M7 grounded AI support                                                 | Planned |
-| G1 dispatch race tests and G2 simulator                                | Planned |
-| Bonuses, operations dashboard and actor workflows                      | Planned |
+| Area                                                                   | Status                                                       |
+| ---------------------------------------------------------------------- | ------------------------------------------------------------ |
+| Workspace, API probes, OpenAPI, PostGIS, migrations, containers and CI | Phase 0                                                      |
+| M1 authentication, role/ownership guards and identity route validation | Phase 1. Business route policies and validation are pending. |
+| Evaluation actor provisioning                                          | Phase 1                                                      |
+| M2 order state and idempotency                                         | Planned                                                      |
+| M3 geospatial rider availability                                       | Planned                                                      |
+| M4 durable dispatch and offers                                         | Planned                                                      |
+| M5 authenticated SSE tracking                                          | Planned                                                      |
+| M6 signed payment webhooks                                             | Planned                                                      |
+| M7 grounded AI support                                                 | Planned                                                      |
+| G1 dispatch race tests and G2 simulator                                | Planned                                                      |
+| Bonuses, operations dashboard and actor workflows                      | Planned                                                      |
 
-### Test logins — pending
+### Test logins
 
-Customer, restaurant, rider and admin test access will be documented when authentication and provisioning are available.
+After applying migrations to a local database, run this in PowerShell 7. Choose four different test-only passwords of 16–128 characters. The CLI refuses production mode. Rerunning the seed creates missing accounts and preserves existing IDs, statuses and passwords. The application never runs the seed on startup.
+
+```powershell
+$demoRoles = 'CUSTOMER', 'RESTAURANT', 'RIDER', 'ADMIN'
+try {
+  foreach ($role in $demoRoles) {
+    Set-Item -Path "Env:DEMO_${role}_PASSWORD" -Value (Read-Host -MaskInput "Password for demo-$($role.ToLowerInvariant())")
+  }
+  corepack pnpm seed:demo
+} finally {
+  foreach ($role in $demoRoles) {
+    Remove-Item "Env:DEMO_${role}_PASSWORD" -ErrorAction SilentlyContinue
+  }
+}
+```
+
+With the API running, prompt for one of the demo passwords and keep the login response in a variable. Inspect the safe identity response to confirm access.
+
+```powershell
+$response = Invoke-RestMethod http://127.0.0.1:3000/api/auth/login -Method Post `
+  -ContentType 'application/json' -Body (@{
+    login = 'demo-customer'
+    password = Read-Host -MaskInput 'Demo customer password'
+  } | ConvertTo-Json -Compress)
+$headers = @{ Authorization = "Bearer $($response.access_token)" }
+Invoke-RestMethod http://127.0.0.1:3000/api/auth/me -Headers $headers
+Remove-Variable response, headers
+```
+
+### Evaluator provisioning
+
+Set `ENABLE_EVAL_ENDPOINTS=true` for an isolated evaluation environment and restart the API. For a container, pass `--env ENABLE_EVAL_ENDPOINTS` as well. This endpoint is unauthenticated when enabled. Keep it disabled in environments that should restrict account creation. See the [required request and response](docs/REQUIREMENTS.md#provisioning-actors) and [limits and status codes](docs/API_CONTRACT.md#evaluation-fixture-assumptions).
+
+```powershell
+$fixtures = Invoke-RestMethod http://127.0.0.1:3000/api/eval/actors -Method Post `
+  -ContentType 'application/json' -Body (@{
+    riders = 100; restaurants = 10; customers = 300
+    near = @{ lat = 23.0225; lng = 72.5714 }
+    rider_capacity = 2
+  } | ConvertTo-Json -Compress)
+$headers = @{ Authorization = "Bearer $($fixtures.riders[0].token)" }
+Invoke-RestMethod http://127.0.0.1:3000/api/auth/me -Headers $headers
+Remove-Variable fixtures, headers
+```
 
 See the [AI usage log](docs/AI_USAGE.md), [walkthrough notes](docs/WALKTHROUGH.md) and [phase progress](PROGRESS.md).

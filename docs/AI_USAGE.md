@@ -1,5 +1,11 @@
 # AI usage log
 
+## 21 December 2026 — Phase 1
+
+Codex implemented actor persistence, controlled login, live role and account checks, resource ownership and evaluator provisioning in the existing service. The owner provided the endpoint contract, constraints and required verification. Codex selected the profile foreign-key model, per-process login limits and fixture placement policy, and documented the trade-offs. Context7 was quota-limited, so Codex checked upstream plugin, validator and PostGIS documentation.
+
+The integration suite exposed ambiguous parameter types in the PostGIS projection overload. Codex added explicit floating-point casts and reran against real PostGIS. Run results and measurements are maintained in [progress](../PROGRESS.md).
+
 ## 21 December 2026 — Phase 0
 
 Codex audited the Windows tooling, initialized Git, created the requested public repository using the authenticated personal account, and authored the workspace, API, database setup, tests, CI and first documentation. The project owner supplied the assessment requirements, scope and architectural direction.

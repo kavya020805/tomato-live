@@ -4,6 +4,20 @@
 
 `createApp` builds a Fastify instance without binding a port. The server entry point validates configuration, listens and closes Fastify on `SIGINT` or `SIGTERM`. The close hook releases the Kysely connection pool. `/health` checks that HTTP requests can reach the process. `/ready` runs a bounded query through PostgreSQL and checks both extension registration and a PostGIS library function. Migrations run as a separate command so a deployment can track migration failure before routing traffic.
 
+## Implemented in Phase 1
+
+Migration `0002_identity` adds `actors`, `rider_profiles`, `restaurant_profiles`, `customer_profiles` and `auth_credentials`. UUID primary keys identify actors. Active status and a `timestamptz` creation time live on the actor. The database sessions use UTC. The profile's constant role participates in a composite foreign key to the actor, which prevents attaching a profile to the wrong role. Each profile also has an actor ID primary key. There is one unique index for that composite foreign key target and one for normalized logins. Profile existence is an application creation invariant. The shared insert service creates actors and their profiles in a transaction. Admin needs only an actor row, plus credentials for a seeded login.
+
+Restaurant pickup and optional customer default delivery are `geography(Point, 4326)`. Phase 1 retrieves identity by primary key and credentials by login, so spatial indexing can wait for a spatial query. Rider identity stores capacity from 1 to 100. Rider availability and current position will live in a separate write path.
+
+One typed Kysely instance serves readiness, identity reads and writes in each API process. The old probe wrapper owned the pool without exposing the client, which would have forced identity either to open a second pool or bypass the wrapper. The factory now passes the database client from that same wrapper to the modules and keeps the original close hook. The migration runner and seed CLI each own their own short-lived pool because they run as separate processes.
+
+Fastify JWT signs and verifies HS256 with a 32-byte runtime key. Verification requires the expected issuer, audience, UUID subject, role and timestamps. The authentication hook reads the active actor by ID and compares its role to the claim. Route policies then use the database-derived principal to enforce ownership and explicit role grants. Authenticated browser tracking can later use `fetch` with an Authorization header and consume a streaming response. The bearer token stays in the header.
+
+Argon2id hashes use 19 MiB of memory, two passes and parallelism of one. Wrong passwords, unknown logins and inactive actors share one 401 message and execute a verification with the same cost parameters. Login limits each socket IP to ten attempts per minute per process and caps simultaneous login work at four. Multi-instance deployments would need shared abuse controls and an explicit trusted proxy configuration. [OWASP password storage guidance](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html).
+
+Evaluator provisioning assigns UUIDs before insertion and does one bulk write per nonempty table in one transaction. Token signing runs before commit, and the HTTP success response is sent after commit. A failed write or signature rolls back the actors and profiles. Each call stamps a new batch UUID for provenance. Roles and ownership determine access across batches. See the [evaluation contract and assumptions](docs/API_CONTRACT.md#evaluation-fixture-assumptions).
+
 ## Planned system
 
 ```mermaid
@@ -29,15 +43,14 @@ The API and worker will have separate entry points and share domain modules. Bot
 
 ### Proposed data model
 
-| Record                         | Relationship and purpose                                                                                                                    |
-| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| Actors, restaurants and riders | Actors hold identities and roles. Restaurants and riders have profiles. Rider profiles store capacity.                                      |
-| Orders                         | Each belongs to a customer and a restaurant. Stores order lifecycle, destination and integer total with an explicit currency unit.          |
-| Order idempotency records      | Unique by actor and key. Link a canonical request fingerprint and the original outcome to an order.                                         |
-| Payments and webhook events    | Payments link to orders and keep separate status and amount. Webhook event IDs are unique.                                                  |
-| Rider locations                | One latest-position row per rider, with coordinates and server-received time.                                                               |
-| Jobs, offers and assignments   | Jobs link to orders. Offers reserve capacity for a rider and order until expiry or acceptance. Assignments record active and released work. |
-| Order events                   | Durable sequence of committed changes for replay and tracking notifications.                                                                |
+| Record                       | Relationship and purpose                                                                                                                    |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| Orders                       | Each belongs to a customer and a restaurant. Stores order lifecycle, destination and integer total with an explicit currency unit.          |
+| Order idempotency records    | Unique by actor and key. Link a canonical request fingerprint and the original outcome to an order.                                         |
+| Payments and webhook events  | Payments link to orders and keep separate status and amount. Webhook event IDs are unique.                                                  |
+| Rider locations              | One latest-position row per rider, with coordinates and server-received time.                                                               |
+| Jobs, offers and assignments | Jobs link to orders. Offers reserve capacity for a rider and order until expiry or acceptance. Assignments record active and released work. |
+| Order events                 | Durable sequence of committed changes for replay and tracking notifications.                                                                |
 
 ### Queue and concurrency
 

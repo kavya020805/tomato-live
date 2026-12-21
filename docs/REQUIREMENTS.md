@@ -32,9 +32,13 @@
 
 ## Evaluator hooks
 
+Phase 1 implements the M1 identity foundation and verifies it against real PostgreSQL. Each future business route still needs its own role, ownership and validation policy before M1 is complete across the assessed API.
+
 ### Provisioning actors
 
 `POST /api/eval/actors` must accept unauthenticated provisioning when explicitly enabled by an environment flag.
+
+The route is implemented in Phase 1. The application-specific limits and placement decisions are listed separately from the official shape. [Evaluation fixture assumptions](API_CONTRACT.md#evaluation-fixture-assumptions).
 
 Request example from the brief
 
