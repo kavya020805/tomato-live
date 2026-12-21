@@ -1,5 +1,12 @@
 # Project progress
 
+## Phase 4 complete locally · 21 December 2026 IST
+
+- M3 adds [authenticated rider pings](docs/API_CONTRACT.md#rider-location), atomic replacement of one geography point per rider, strict 60-second freshness and internal nearest-first search. Migration `0005_rider_locations` adds the profile foreign key, primary key and GiST. Dispatch, reservations, offers and tracking remain future work.
+- Node 24.24.0 and pnpm 10.34.10 passed `pnpm check` including production build after formatting three migration assertions. **123 unit and 117 PostgreSQL/PostGIS integration tests passed**, zero skips. Fresh install, populated Phase 3 upgrade, reruns, restart, microsecond cutoff, role and ownership checks, independent API pools, blocked conflicts and geographic boundaries passed. The evaluator fixture verified all 410 tokens.
+- [Real Docker HTTP and plan measurements](docs/GEOSPATIAL.md) verified all 1,200 pings over 60 seconds, the 100-rider burst, one newest point after a 100-request race, mixed reads and writes and a short 100 writes/s run. The initial broad join exceeded two seconds. Keyed lookups retained exact ranking and brought the 10,000-rider 20 km sample to 116.926 ms with unchanged timeouts. The 300 m sample took 4.246 ms. The extra freshness index did not improve timing consistently.
+- Production Compose validation, image build, compiled migrations and rerun, container readiness, signed HTTP payment regression and location log checks passed. Dependency audit found no known vulnerabilities. Staged Gitleaks checks passed. The local `.env` remains ignored. [Hosted CI](https://github.com/kavya020805/tomato-live/actions/workflows/ci.yml) runs on push.
+
 ## Phase 3.5 complete locally · 21 December 2026 IST
 
 - Added a standalone production Compose file for a VPS with a persistent private PostgreSQL volume, a loopback-only API port, health checks, bounded logs and restart policies. The [deployment runbook](docs/DEPLOYMENT.md) covers migration-first rollout, verified TLS, HTTPS, backup and rollback, and future worker, SSE and frontend hosting. No external deployment took place.

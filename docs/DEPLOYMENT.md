@@ -77,6 +77,12 @@ Active samples cover 1,279 successful order creations in 5.66 seconds from four 
 
 Treat these as sizing estimates. Watch memory, CPU throttling, disk growth, pool timeouts and readiness on the selected host before evaluation. Availability still depends on selecting a host and database, verifying HTTPS and backups, setting evaluator credentials and limits, and providing uptime coverage through the deadline.
 
+## Phase 4 location operations
+
+Run the standard migration command before routing pings to the new image. Migration `0005_rider_locations` starts empty. Rolling back the API can leave the additive table intact. Keep database clocks synchronized. Limit access to the current coordinates, including backups. An offline point remains stored until replaced or the profile is deleted. Avoid request-body logging in proxies.
+
+The [local HTTP and PostGIS measurements](GEOSPATIAL.md) retain the existing pool of ten per process and timeout budget. Include each API replica and future worker in connection budgeting. Track statement timeouts, WAL rate and vacuum progress under sustained movement.
+
 ## Future worker, SSE and frontend
 
 - Keep dispatch workers continuously running with their own entry point and lifecycle. Store claims, leases and state in PostgreSQL so multiple workers cannot duplicate dispatch and crashed claims can recover. Shutdown must stop new claims and give in-flight work a bounded grace period or let the lease recover. Reserve database connections and storage for workers, event history and retained evaluation fixtures.

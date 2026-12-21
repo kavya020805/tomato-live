@@ -2,7 +2,7 @@
 
 ## Official routes
 
-The three order routes, signed payment webhook, evaluation provisioning and Swagger UI are implemented. Tracking, rider and support routes are planned. [Evaluator hook examples](REQUIREMENTS.md#evaluator-hooks) preserve the documented requests and responses.
+The three order routes, signed payment webhook, rider location, evaluation provisioning and Swagger UI are implemented. Tracking, rider offers and support routes are planned. [Evaluator hook examples](REQUIREMENTS.md#evaluator-hooks) preserve the documented requests and responses.
 
 | Method | Path                                     | Official details                                                                                                                                                            |
 | ------ | ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -39,6 +39,32 @@ Fastify's default Ajv setup coerces input types and can remove properties from c
 - Restaurants and customers are projected within 1 km of `near` using a random bearing and a distance distributed over the disk. PostGIS handles geodesic projection across the poles and the antimeridian. Tests inject the random source. Rider profiles begin with capacity only. Riders will become eligible only after sending fresh location data.
 - Each call writes new actors with its own provenance UUID. Those UUIDs support cleanup and diagnostics. Actors from separate calls can interact once the business routes exist. The hook issues the same short-lived bearer token as login, with no password or admin actor.
 - Proposal for dispatch tests is a fresh evaluation database per simulation run, with all calls for that run sharing the database. An enabled, long-lived evaluation environment will need an explicit operator process for identifying and deactivating stale fixtures before dispatch tests. Existing fixtures persist until an operator acts.
+
+## Rider location
+
+`POST /api/riders/:id/location` requires an active RIDER bearer token for the same UUID. Missing, invalid or disabled credentials return 401. Another rider or any other role, including ADMIN, gets 403. No search or location read API is exposed.
+
+```json
+{ "lat": 23.0225, "lng": 72.5714 }
+```
+
+Send JSON about every five seconds. WGS 84 latitude and longitude must be finite numbers within inclusive bounds ±90 and ±180 respectively. The only optional field is `observed_at`, for example `"2026-12-22T10:30:00.000Z"`. Use a current UTC timestamp with uppercase T and Z, seconds and optional 1–3 fractional digits. The illustration is time-sensitive. Strings for numbers, nulls, extra keys, query parameters, invalid times or IDs and observations over five seconds ahead return 400. The body limit is 1 KiB (413). Unsupported media types return 415.
+
+An accepted ping returns 200 with the authenticated rider's position and UTC database receipt, for example
+
+```json
+{
+  "rider_id": "44624854-05fa-47d4-9fb5-f3b8a0cb665d",
+  "lat": 23.0225,
+  "lng": 72.5714,
+  "received_at": "2026-12-22T10:30:01.150Z",
+  "online": true
+}
+```
+
+- Compare each ping by its observation time if present, otherwise by database statement start. Only a strictly newer key wins. Measurements older than ten seconds at ingestion, older keys and equal keys (even with different coordinates) return 409 `STALE_LOCATION` without changing position or receipt. The same timestamp cannot revive an offline rider.
+- A client clock slightly ahead can temporarily block an untimestamped update until database time passes it. Without a timestamp even an identical payload is a new ping at a later receipt. Network delays or replays cannot be identified in that case.
+- Online at acceptance means active with a receipt strictly less than 60 seconds old. Later checks use database time. Exactly 60 seconds, no row or a disabled account means offline. The body shape beyond lat/lng, response and skew policy are local defaults pending evaluator confirmation.
 
 ## Implemented order endpoints
 

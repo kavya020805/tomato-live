@@ -1,5 +1,9 @@
 # AI usage log
 
+## 21 December 2026 — Phase 4
+
+Codex implemented rider location ingestion, timestamp ordering, freshness and spatial discovery, wrote integration tests and ran isolated Docker measurements. The initial broad plan timed out. Comparing isolated spatial calls with join loops led to keyed account and capacity lookups. Reviewed the [PostGIS distance semantics](../ARCHITECTURE.md#implemented-in-phase-4) and verified ordering with a case where spherical and spheroidal results differ. The time window, search bounds and response are implementation choices pending evaluator confirmation. [Measurements and limitations](GEOSPATIAL.md).
+
 ## 21 December 2026 — Phase 3.5
 
 The owner specified the deployment architecture, audit scope, measurements and local-only verification. Codex reviewed the Docker build, startup, PostgreSQL driver and CI, chose a standalone production Compose file with a private database and loopback API, and wrote the deployment runbook. Codex used Context7, upstream references and the installed driver source to check verified TLS and pool behavior.

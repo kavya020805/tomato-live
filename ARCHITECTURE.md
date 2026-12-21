@@ -8,7 +8,7 @@
 
 Migration `0002_identity` adds `actors`, `rider_profiles`, `restaurant_profiles`, `customer_profiles` and `auth_credentials`. UUID primary keys identify actors. Active status and a `timestamptz` creation time live on the actor. The database sessions use UTC. The profile's constant role participates in a composite foreign key to the actor, which prevents attaching a profile to the wrong role. Each profile also has an actor ID primary key. There is one unique index for that composite foreign key target and one for normalized logins. Profile existence is an application creation invariant. The shared insert service creates actors and their profiles in a transaction. Admin needs only an actor row, plus credentials for a seeded login.
 
-Restaurant pickup and optional customer default delivery are `geography(Point, 4326)`. Phase 1 retrieves identity by primary key and credentials by login, so spatial indexing can wait for a spatial query. Rider identity stores capacity from 1 to 100. Rider availability and current position will live in a separate write path.
+Restaurant pickup and optional customer default delivery are `geography(Point, 4326)`. Phase 1 retrieves identity by primary key and credentials by login. Rider identity stores capacity from 1 to 100. Phase 4 keeps current position in a separate write path.
 
 One typed Kysely instance serves readiness, identity reads and writes in each API process. The old probe wrapper owned the pool without exposing the client, which would have forced identity either to open a second pool or bypass the wrapper. The factory now passes the database client from that same wrapper to the modules and keeps the original close hook. The migration runner and seed CLI each own their own short-lived pool because they run as separate processes.
 
@@ -52,6 +52,18 @@ The Read Committed transaction locks the order first, compares stored event fact
 
 Cancellation under the same lock either sees the charge and flags refund review, or commits first and causes settlement to set both the refund flag and `after_cancellation`. Neither path reopens a cancelled order. Payment does not advance the lifecycle sequence. Explicit restaurant acceptance remains mandatory, and READY alone creates the pending handoff.
 
+## Implemented in Phase 4
+
+Migration `0005_rider_locations` references the rider profile primary key, which already enforces the actor's role. A new rider has no location. Each accepted ping replaces one WGS 84 geography point and its UTC times. No credential, profile, capacity or order row changes. The shared point constructor maps longitude to X and latitude to Y.
+
+Authentication checks the current active actor before the owner-only write. PostgreSQL takes a single statement timestamp after pool checkout. This avoids transaction-start time on a delayed write. The conditional upsert compares source time, falling back to that receipt on either side. PostgreSQL serializes conflicts on the rider key and checks the winning row after a lock wait. A later observation can win from an earlier-started statement, so `GREATEST` keeps accepted receipts monotonic. Rejections leave the row untouched. See the [ordering window and mixed-client rules](docs/API_CONTRACT.md#rider-location).
+
+The shared online predicate joins active RIDER accounts to receipts newer than statement start minus 60 seconds. It survives restarts without a sweeper. A shift flag can later be an additional eligibility condition, independent of GPS freshness. The internal search accepts the shared database or a transaction, a WGS 84 pickup, a positive radius up to 50,000 metres and a limit from 1 to 100. [ST_DWithin](https://postgis.net/docs/ST_DWithin.html) can use the GiST bounding boxes before exact filtering. [ST_Distance](https://postgis.net/docs/ST_Distance.html) ranks eligible points on the spheroid, then UUID breaks ties. A shortlist from the [geography KNN operator](https://postgis.net/docs/geometry_distance_knn.html) could drop the true winner because it orders on a sphere.
+
+Search takes no row locks and returns configured capacity. Future dispatch must lock reservation state and recheck active status, freshness, outstanding offers and assignments before committing capacity. Keep route computation outside those locks. No worker or tracking stream consumes the results yet.
+
+Changing the indexed point creates heap versions and index entries, prevents HOT updates for movement and generates WAL. An index on receipt would also change every ping. [Measured plans](docs/GEOSPATIAL.md) inform that trade-off. Monitor dead tuples, autovacuum lag, WAL volume, index growth, pool waits and tail latency. Long transactions can hold back cleanup. Tune per-table vacuum thresholds if cleanup falls behind. A five-second cadence implies fleet size divided by five writes per second before retries. Rebenchmark sustained movement and realistic search density before increasing capacity or introducing partitioning.
+
 ## Planned system
 
 ```mermaid
@@ -87,9 +99,7 @@ The API and worker will have separate entry points and share domain modules. Bot
 
 The future worker owns matching and uses an indexed query for nearby riders. Consider `FOR UPDATE SKIP LOCKED` for concurrent claims while preserving the order-first lock convention. Recover interrupted work through database-backed claims with expiring leases and retry rules. Use a stable business lock order across offer creation, acceptance, expiration and capacity release. Lock the relevant order and rider state and use uniqueness constraints to prevent two active assignments for one order. Active assignments plus active reservations must stay within capacity. Evaluate offer expiry with a database timestamp obtained after acquiring the relevant locks. Releasing a reservation and enqueueing a replacement attempt must commit together.
 
-### Location and tracking
-
-Location upserts update a separate rider position row and use UTC receipt time for online eligibility. Reject riders after 60 seconds of silence in the eligibility query. Use a GiST index and `ST_DWithin` on `geography(Point,4326)` for radius filtering, then rank eligible candidates by `ST_Distance` and a stable tie-breaker. Confirm query plans under evaluation traffic before tuning.
+### Tracking
 
 SSE connections authorize access to a single order and start with a snapshot. Publish movement, status and ETA changes from committed data. Consider an order event cursor for replay and PostgreSQL notifications as a wake-up signal. A heartbeat and disconnect cleanup bound idle work. Detect cursor gaps and resnapshot when replay is unavailable. Define ETA source and freshness before publishing ETA values.
 

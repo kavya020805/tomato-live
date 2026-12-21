@@ -81,20 +81,21 @@ docker run --rm --network tomato-live_default --env DATABASE_URL --env JWT_SECRE
 
 ### Current endpoints
 
-| Route                         | Behavior                                                                                         |
-| ----------------------------- | ------------------------------------------------------------------------------------------------ |
-| `GET /health`                 | `200` with `{ "status": "ok" }` as long as the process can serve requests                        |
-| `GET /ready`                  | `200` with `{ "status": "ready" }` when PostgreSQL and PostGIS respond, or `503`                 |
-| `GET /docs`                   | Swagger UI                                                                                       |
-| `GET /docs/json`              | OpenAPI JSON                                                                                     |
-| `POST /api/auth/login`        | `200` with an access token and safe actor data for a seeded account                              |
-| `GET /api/auth/me`            | `200` with the bearer token holder's identity                                                    |
-| `GET /api/actors/:id`         | `200` for the actor or an admin, subject to resource availability                                |
-| `POST /api/eval/actors`       | `200` with actor IDs and tokens when enabled, otherwise `404`                                    |
-| `POST /api/orders`            | Customer checkout with `Idempotency-Key`. `201` for creation and `200` for an equivalent replay. |
-| `GET /api/orders/:id`         | `200` with current state for the owning customer, owning restaurant or admin.                    |
-| `POST /api/payments/webhook`  | Authenticates X-Signature over the original bytes. One settlement per event and per order.       |
-| `POST /api/orders/:id/status` | `200` after a permitted transition. `409` for a state conflict.                                  |
+| Route                           | Behavior                                                                                         |
+| ------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `GET /health`                   | `200` with `{ "status": "ok" }` as long as the process can serve requests                        |
+| `GET /ready`                    | `200` with `{ "status": "ready" }` when PostgreSQL and PostGIS respond, or `503`                 |
+| `GET /docs`                     | Swagger UI                                                                                       |
+| `GET /docs/json`                | OpenAPI JSON                                                                                     |
+| `POST /api/auth/login`          | `200` with an access token and safe actor data for a seeded account                              |
+| `GET /api/auth/me`              | `200` with the bearer token holder's identity                                                    |
+| `GET /api/actors/:id`           | `200` for the actor or an admin, subject to resource availability                                |
+| `POST /api/eval/actors`         | `200` with actor IDs and tokens when enabled, otherwise `404`                                    |
+| `POST /api/riders/:id/location` | Active rider's own GPS ping. Returns 200 or 409 for stale observations.                          |
+| `POST /api/orders`              | Customer checkout with `Idempotency-Key`. `201` for creation and `200` for an equivalent replay. |
+| `GET /api/orders/:id`           | `200` with current state for the owning customer, owning restaurant or admin.                    |
+| `POST /api/payments/webhook`    | Authenticates X-Signature over the original bytes. One settlement per event and per order.       |
+| `POST /api/orders/:id/status`   | `200` after a permitted transition. `409` for a state conflict.                                  |
 
 The local Swagger UI is available at [localhost:3000/docs](http://localhost:3000/docs). App errors include `error.code`, `error.message` and `error.request_id`. Responses expose that same server-generated ID in `X-Request-ID`.
 
@@ -122,7 +123,7 @@ To exercise the whole flow in isolation, run `docker build -t tomato-live-api:sm
 | M1 authentication, role/ownership guards and identity route validation | Phase 1. Phase 2 applies these controls to orders.                 |
 | Evaluation actor provisioning                                          | Phase 1                                                            |
 | M2 order state and idempotency                                         | Phase 2. Pickup and delivery await verified assignments.           |
-| M3 geospatial rider availability                                       | Planned                                                            |
+| M3 geospatial rider availability                                       | Phase 4. GPS ingestion, freshness and indexed candidate search.    |
 | M4 durable dispatch and offers                                         | Phase 2 persists the READY handoff. Worker and offers are planned. |
 | M5 authenticated SSE tracking                                          | Planned                                                            |
 | M6 signed payment webhooks                                             | Phase 3. Signed settlement, replay rejection and refund review.    |
@@ -174,7 +175,13 @@ $fixtures = Invoke-RestMethod http://127.0.0.1:3000/api/eval/actors -Method Post
   } | ConvertTo-Json -Compress)
 $headers = @{ Authorization = "Bearer $($fixtures.riders[0].token)" }
 Invoke-RestMethod http://127.0.0.1:3000/api/auth/me -Headers $headers
+$id = $fixtures.riders[0].id
+Invoke-RestMethod "http://127.0.0.1:3000/api/riders/$id/location" -Method Post `
+  -Headers $headers -ContentType 'application/json' `
+  -Body '{"lat":23.0225,"lng":72.5714}'
 Remove-Variable fixtures, headers
 ```
+
+Send a [location ping](docs/API_CONTRACT.md#rider-location) every five seconds. New riders start offline and go offline again after 60 seconds of silence. Nearby search stays internal. Run the [isolated Docker benchmark](docs/GEOSPATIAL.md) with `corepack pnpm location:bench` after building the smoke image.
 
 See the [AI usage log](docs/AI_USAGE.md), [walkthrough notes](docs/WALKTHROUGH.md) and [phase progress](PROGRESS.md).

@@ -17,6 +17,19 @@ Seed demo accounts and log in as a customer. Call `/api/auth/me` and read the sa
 9. **How do admins get accounts?** An operator supplies separate local secrets to an explicit seed command. The public API only authenticates existing accounts. Evaluator input supports only customer, restaurant and rider counts.
 10. **How do order routes enforce ownership?** The order policies compare the verified principal to the stored customer or restaurant ID. Admin read and cancellation are explicit grants. Rider access requires verified assignment evidence.
 
+## Phase 4 interview questions
+
+1. **Why one point?** Dispatch needs the latest accepted position. Over a minute 100 active riders can send 1,200 pings, yet there are only 100 live rows. Old MVCC versions still need vacuum.
+2. **What happens on simultaneous first pings?** The rider primary key permits one insert. A conflicting writer waits, checks the winning row and updates it only if its ordering key is newer.
+3. **Which clock establishes freshness?** PostgreSQL timestamps each write statement. A device clock can help order fixes within the allowed skew window but cannot move the server receipt into the future.
+4. **Who marks a rider offline?** Each read compares receipt with database time minus 60 seconds. Equality fails the strict comparison. No timer, cron or restart recovery is required.
+5. **What does GiST save?** The bounding box check in `ST_DWithin` narrows the points to inspect. Exact geography checks then reject false positives in metres.
+6. **Why is longitude first?** PostGIS constructs a point as X, Y. Longitude is the east-west axis. Reversing Ahmedabad's coordinates can produce a legal point far from the pickup.
+7. **What about late GPS fixes?** A timestamp must be in the allowed window and strictly newer than the saved observation or its receipt fallback. Replays return 409. Untimed pings can only be ordered by database arrival.
+8. **Can two workers pick the same rider?** Both can discover that rider. Reservation must later serialize capacity checks and account for active offers and assignments before committing.
+9. **What did EXPLAIN reveal?** The broad search underestimated matches and repeatedly scanned identity tables. Keyed lookups removed that cost on the larger fixtures. Compare the [measured plans](GEOSPATIAL.md) with the 300 m case.
+10. **How would the fleet scale?** At five-second intervals 10,000 active riders would generate 2,000 writes/s. That is arithmetic only. Measure sustained WAL, dead tuples, vacuum, pool waits and search latency under load before committing to that size.
+
 ## Phase 3 interview questions
 
 1. **Why sign the original bytes?** The MAC authenticates a specific sequence of bytes. Even a final newline contributes to it.

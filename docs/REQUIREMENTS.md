@@ -30,6 +30,10 @@
 | Product     | Premium responsive operations dashboard with a real map, live riders and data-backed metrics. Customer tracking, restaurant and rider workflows, and accessible, polished UI.                                                 |
 | Engineering | Docker deployment, persistent data, CI, structured logging, health and readiness, graceful shutdown, reproducible setup, documentation, AI usage log and walkthrough. Keep credentials out of the repository and git history. |
 
+## Phase 4 location verification
+
+M3 covers [self-service pings](API_CONTRACT.md#rider-location), one current point per rider, offline at 60 seconds and indexed nearest-first discovery. Verify 100 moving riders at five-second intervals, concurrent writers across pools and selective and broad plans against real PostGIS. [Measured workloads](GEOSPATIAL.md) run separately from correctness tests. M4 must still revalidate capacity and freshness when reserving. M5 will need authenticated order-specific tracking.
+
 ## Phase 3 payment verification
 
 M6 is implemented for `payment.succeeded`. Verify [signed input and response semantics](API_CONTRACT.md#signed-payment-webhook), independent event and order uniqueness, rollback with retry, and cancellation before, during and after payment. Across two API pools, 100 identical deliveries must settle once and 100 distinct orders must settle individually. The container test must reject tampered input, block unpaid acceptance and reach READY with one pending dispatch request after authentic settlement. Refund execution remains outside scope.
