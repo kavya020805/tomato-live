@@ -96,9 +96,23 @@ describe('Phase 0 routes', () => {
       '/api/orders',
       '/api/orders/{id}',
       '/api/orders/{id}/status',
+      '/api/payments/webhook',
       '/health',
       '/ready',
     ]);
+    expect(document.paths['/api/payments/webhook']).toMatchObject({
+      post: {
+        security: [],
+        parameters: expect.arrayContaining([
+          expect.objectContaining({
+            name: 'x-signature',
+            in: 'header',
+            required: true,
+          }),
+        ]),
+        requestBody: { content: { 'application/json': {} } },
+      },
+    });
     expect(document.paths['/api/orders']).toMatchObject({
       post: {
         security: [{ bearerAuth: [] }],

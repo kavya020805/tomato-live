@@ -2,6 +2,7 @@ import { type Kysely, sql } from 'kysely';
 import { Migrator, type MigrationProvider } from 'kysely/migration';
 import type { DatabaseTables } from './database.ts';
 import * as identity from './0002-identity.ts';
+import * as payments from './0004-payments.ts';
 import * as orders from './0003-orders.ts';
 
 const provider: MigrationProvider = {
@@ -14,6 +15,7 @@ const provider: MigrationProvider = {
       },
       '0002_identity': identity,
       '0003_orders': orders,
+      '0004_payments': payments,
     };
   },
 };

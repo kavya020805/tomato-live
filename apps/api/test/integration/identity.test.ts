@@ -174,6 +174,7 @@ describe('Phase 1 identity with real PostgreSQL and PostGIS', () => {
       '0001_postgis',
       '0002_identity',
       '0003_orders',
+      '0004_payments',
     ]);
     expect(await migrateToLatest(db)).toEqual({ results: [] });
     const replacement = Object.fromEntries(

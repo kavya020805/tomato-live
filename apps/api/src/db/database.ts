@@ -3,8 +3,9 @@ import { Pool } from 'pg';
 import type { FastifyBaseLogger } from 'fastify';
 import type { IdentityTables } from '../identity/model.ts';
 import type { OrderTables } from '../orders/model.ts';
+import type { PaymentTables } from '../payments/model.ts';
 
-export type DatabaseTables = IdentityTables & OrderTables;
+export type DatabaseTables = IdentityTables & OrderTables & PaymentTables;
 
 export function openDatabase(
   connectionString: string,
