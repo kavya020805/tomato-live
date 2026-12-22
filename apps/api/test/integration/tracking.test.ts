@@ -19,6 +19,7 @@ import { loadConfig } from '../../src/config.ts';
 import { createDatabase, openDatabase } from '../../src/db/database.ts';
 import { migrateToLatest } from '../../src/db/migrations.ts';
 import { processOne } from '../../src/dispatch/process.ts';
+import type { DeliveryEta } from '../../src/eta/estimate.ts';
 import { issueToken } from '../../src/identity/auth.ts';
 import { createLogger } from '../../src/logger.ts';
 import { testEnv } from '../support/config.ts';
@@ -242,7 +243,10 @@ async function frame(
   data: Record<string, unknown> = {},
 ) {
   let result = await stream.next();
-  while (result?.event === 'heartbeat' && event !== 'heartbeat')
+  while (
+    (result?.event === 'heartbeat' && event !== 'heartbeat') ||
+    (result?.event === 'eta' && event !== 'eta' && event !== 'heartbeat')
+  )
     result = await stream.next();
   expect(result).toMatchObject({ event, data });
   return result!;
@@ -327,11 +331,25 @@ it('streams payment, status, assignment, movement and terminal events across ind
     status: 'PLACED',
     payment_status: 'PENDING',
     location: null,
-    eta: null,
+    eta: {
+      stage: 'AWAITING_PAYMENT',
+      remaining_seconds: null,
+      reason: 'PAYMENT_REQUIRED',
+    },
   });
   await listenerPid();
   await pay(order);
   await frame(watch, 'payment', { payment_status: 'SUCCEEDED' });
+  expect(
+    (
+      await frame(watch, 'eta', {
+        eta: {
+          stage: 'AWAITING_ACCEPTANCE',
+          remaining_seconds: expect.any(Number),
+        },
+      })
+    ).id,
+  ).toBeUndefined();
   const paid = await track(order, customer, second);
   await frame(paid, 'snapshot', {
     status: 'PLACED',
@@ -341,11 +359,15 @@ it('streams payment, status, assignment, movement and terminal events across ind
   paid.close();
   await status(order, store, 'ACCEPTED');
   await frame(watch, 'status', { status: 'ACCEPTED', sequence: 2 });
+  await frame(watch, 'eta', { eta: { stage: 'PREPARING' } });
   const accepted = await track(order, customer, second);
   await frame(accepted, 'snapshot', { status: 'ACCEPTED', rider_id: null });
   accepted.close();
   await status(order, store, 'READY');
   await frame(watch, 'status', { status: 'READY', sequence: 3 });
+  await frame(watch, 'eta', {
+    eta: { stage: 'AWAITING_RIDER', reason: 'DISPATCH_WAIT' },
+  });
   await ping(rider);
   const acceptPath = await offer(order, rider);
   await ping(otherRider);
@@ -359,6 +381,7 @@ it('streams payment, status, assignment, movement and terminal events across ind
   await accept(acceptPath, rider);
   await frame(watch, 'assignment', { rider_id: rider.id });
   await frame(watch, 'location', { location_fresh: true });
+  await frame(watch, 'eta', { eta: { stage: 'TO_RESTAURANT' } });
   const moved = await ping(rider, { lat: 23.0202, lng: 72.5702 });
   await frame(watch, 'location', {
     location: { lat: 23.0202, received_at: moved.received_at },
@@ -368,19 +391,47 @@ it('streams payment, status, assignment, movement and terminal events across ind
   await ping(rider, { lat: 23.0203, lng: 72.57 });
   const resumed = await track(order, customer, second, start.id);
   for (const status of ['ACCEPTED', 'READY', 'PICKED_UP'])
-    await frame(resumed, 'status', { status });
-  await frame(resumed, 'snapshot', {
+    expect(
+      (await frame(resumed, 'status', { status })).data.eta,
+    ).toBeUndefined();
+  const snapshot = await frame(resumed, 'snapshot', {
     status: 'PICKED_UP',
     location: { lat: 23.0203 },
+    eta: { stage: 'TO_CUSTOMER' },
   });
+  const {
+    updated_at: updated,
+    estimated_arrival_at: arrival,
+    ...eta
+  } = snapshot.data.eta as DeliveryEta;
+  expect(Date.parse(String(arrival)) - Date.parse(updated)).toBe(
+    eta.remaining_seconds! * 1000,
+  );
+  const read = await request(
+    `/api/orders/${order}`,
+    customer.token,
+    undefined,
+    undefined,
+    first,
+  );
+  expect(read.status).toBe(200);
+  expect(await read.json()).toMatchObject({ eta });
   await status(order, rider, 'DELIVERED');
-  await frame(resumed, 'completed', { status: 'DELIVERED', sequence: 5 });
+  const completed = await frame(resumed, 'completed', {
+    status: 'DELIVERED',
+    sequence: 5,
+    eta: { stage: 'DELIVERED', method: 'ACTUAL', remaining_seconds: 0 },
+  });
+  expect(
+    (completed.data.eta as { estimated_arrival_at: string })
+      .estimated_arrival_at,
+  ).toBe(new Date(String(completed.data.occurred_at)).toISOString());
   await ping(rider);
   expect(await resumed.next()).toBeNull();
   const final = await track(order, customer, first, start.id);
   for (const status of ['ACCEPTED', 'READY', 'PICKED_UP'])
     await frame(final, 'status', { status });
-  await frame(final, 'completed');
+  await frame(final, 'completed', { eta: { remaining_seconds: 0 } });
   await frame(final, 'snapshot', {
     status: 'DELIVERED',
     rider_id: null,
@@ -411,6 +462,9 @@ it('coalesces duplicate wake-ups and detects offline and fresh again without los
       db,
     );
   await frame(watch, 'location', { location_fresh: false, location: null });
+  await frame(watch, 'eta', {
+    eta: { reason: 'RIDER_OFFLINE', remaining_seconds: null },
+  });
   const offline = await track(order, customer, second);
   await frame(offline, 'snapshot', {
     rider_id: rider.id,
@@ -422,6 +476,45 @@ it('coalesces duplicate wake-ups and detects offline and fresh again without los
     location_fresh: true,
     location: { lat: 23.0204 },
   });
+  await frame(watch, 'eta', {
+    eta: { stage: 'TO_RESTAURANT', remaining_seconds: expect.any(Number) },
+  });
+});
+
+it('publishes shorter and longer legs as an assigned rider moves, then switches legs at pickup', async () => {
+  const { store, customer, rider } = await fixture();
+  const order = await create(customer, store);
+  const {
+    rows: [pickup],
+  } = await sql<{ lat: number; lng: number }>`
+    SELECT ST_Y(pickup_location::geometry) AS lat, ST_X(pickup_location::geometry) AS lng
+    FROM orders WHERE id = ${order}
+  `.execute(db);
+  const point = (offset: number) => ({
+    lat: pickup!.lat - offset,
+    lng: pickup!.lng,
+  });
+  await pay(order);
+  await status(order, store, 'ACCEPTED');
+  await status(order, store, 'READY');
+  await ping(rider, point(0.008));
+  await accept(await offer(order, rider), rider);
+  const watch = await track(order, customer);
+  const first = (await frame(watch, 'snapshot')).data.eta as DeliveryEta;
+  expect(first.stage).toBe('TO_RESTAURANT');
+  await ping(rider, point(0.003));
+  await frame(watch, 'location', { location: point(0.003) });
+  const closer = (await frame(watch, 'eta')).data.eta as DeliveryEta;
+  expect(closer.remaining_seconds!).toBeLessThan(first.remaining_seconds!);
+  await ping(rider, point(0.008));
+  await frame(watch, 'location', { location: point(0.008) });
+  const farther = (await frame(watch, 'eta')).data.eta as DeliveryEta;
+  expect(farther.remaining_seconds!).toBeGreaterThan(closer.remaining_seconds!);
+  await status(order, rider, 'PICKED_UP');
+  await frame(watch, 'status', { status: 'PICKED_UP' });
+  const direct = (await frame(watch, 'eta')).data.eta as DeliveryEta;
+  expect(direct.stage).toBe('TO_CUSTOMER');
+  expect(direct.remaining_seconds!).toBeLessThan(farther.remaining_seconds!);
 });
 
 it('recovers a listener session and missed update with a bounded shared reconciliation', async () => {
@@ -477,7 +570,14 @@ it('suppresses a completed stale database read when cancellation has already inv
   } finally {
     release.resolve();
   }
-  await frame(watch, 'cancelled', { status: 'CANCELLED' });
+  await frame(watch, 'cancelled', {
+    status: 'CANCELLED',
+    eta: {
+      stage: 'CANCELLED',
+      remaining_seconds: null,
+      reason: 'ORDER_CANCELLED',
+    },
+  });
   await ping(rider);
   expect(await watch.next()).toBeNull();
   const final = await track(order, customer);
@@ -579,16 +679,31 @@ it('shares a capacity-two rider without sharing either order or its customer dat
   const firstOrder = await create(customer, store);
   const secondOrder = await create(other, store);
   await ping(rider);
-  for (const id of [firstOrder, secondOrder]) {
+  async function assign(id: string) {
     await pay(id);
     await status(id, store, 'ACCEPTED');
     await status(id, store, 'READY');
     await accept(await offer(id, rider), rider);
   }
+  await assign(firstOrder);
   const one = await track(firstOrder, customer);
+  await frame(one, 'snapshot', {
+    order_id: firstOrder,
+    rider_id: rider.id,
+    eta: { reason: null },
+  });
+  await assign(secondOrder);
+  const shared = await frame(one, 'eta', {
+    order_id: firstOrder,
+    eta: { confidence: 'LOW', reason: 'MULTIPLE_ASSIGNMENTS' },
+  });
+  expect(JSON.stringify(shared.data)).not.toContain(secondOrder);
   const two = await track(secondOrder, other);
-  await frame(one, 'snapshot', { order_id: firstOrder, rider_id: rider.id });
-  await frame(two, 'snapshot', { order_id: secondOrder, rider_id: rider.id });
+  await frame(two, 'snapshot', {
+    order_id: secondOrder,
+    rider_id: rider.id,
+    eta: { confidence: 'LOW', reason: 'MULTIPLE_ASSIGNMENTS' },
+  });
   await ping(rider, { lat: 23.0206, lng: 72.57 });
   for (const [watch, id] of [
     [one, firstOrder],
@@ -600,6 +715,46 @@ it('shares a capacity-two rider without sharing either order or its customer dat
       location: { lat: 23.0206, lng: 72.57, received_at: expect.any(String) },
     });
   }
+  await status(secondOrder, rider, 'PICKED_UP');
+  await frame(two, 'status', { status: 'PICKED_UP' });
+  await frame(two, 'eta', {
+    eta: { stage: 'TO_CUSTOMER', reason: 'MULTIPLE_ASSIGNMENTS' },
+  });
+  await status(secondOrder, rider, 'DELIVERED');
+  await frame(one, 'eta', { eta: { reason: null } });
+  await frame(two, 'completed', { eta: { remaining_seconds: 0 } });
+  expect(await two.next()).toBeNull();
+});
+
+it('shares time-based ETA refreshes and suppresses unchanged estimates', async () => {
+  const { customer, store } = await fixture();
+  const order = await create(customer, store);
+  await pay(order);
+  await status(order, store, 'ACCEPTED');
+  await sql`UPDATE order_events SET occurred_at = statement_timestamp() - interval '475 seconds'
+    WHERE order_id = ${order} AND status = 'ACCEPTED'`.execute(db);
+  const watches = await Promise.all([
+    track(order, customer),
+    track(order, customer),
+  ]);
+  for (const watch of watches)
+    await frame(watch, 'snapshot', {
+      eta: { stage: 'PREPARING', method: 'GEOGRAPHIC_ESTIMATE' },
+    });
+
+  const estimates = await Promise.all(
+    watches.map((watch) =>
+      frame(watch, 'eta', {
+        eta: { stage: 'PREPARING', reason: 'PREPARATION_DELAY' },
+      }),
+    ),
+  );
+  expect(estimates[0]).toEqual(estimates[1]);
+  for (let i = 0; i < 3; i++)
+    await sql`SELECT pg_notify('tomato_tracking', ${'order:' + order})`.execute(
+      db,
+    );
+  for (const watch of watches) await frame(watch, 'heartbeat');
 });
 
 it('keeps rolled-back lifecycle and offer conversion out of the stream', async () => {
@@ -609,6 +764,7 @@ it('keeps rolled-back lifecycle and offer conversion out of the stream', async (
   await frame(watch, 'snapshot');
   await pay(order);
   await frame(watch, 'payment');
+  await frame(watch, 'eta', { eta: { stage: 'AWAITING_ACCEPTANCE' } });
   await sql`
     CREATE FUNCTION test_tracking_rollback() RETURNS trigger LANGUAGE plpgsql AS $$
     BEGIN RAISE EXCEPTION 'test tracking rollback'; END;
@@ -627,6 +783,7 @@ it('keeps rolled-back lifecycle and offer conversion out of the stream', async (
   await ping(rider);
   await status(order, store, 'READY');
   await frame(watch, 'status', { status: 'READY' });
+  await frame(watch, 'eta', { eta: { stage: 'AWAITING_RIDER' } });
   const path = await offer(order, rider);
   await sql`CREATE TRIGGER test_tracking_rollback AFTER UPDATE OF assigned_at ON dispatch_requests
     FOR EACH ROW EXECUTE FUNCTION test_tracking_rollback()`.execute(db);

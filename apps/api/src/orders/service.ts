@@ -4,6 +4,7 @@ import type { DatabaseTables } from '../db/database.ts';
 import { cancelOffers } from '../dispatch/process.ts';
 import { geography } from '../identity/actors.ts';
 import type { Actor } from '../identity/model.ts';
+import { readCustomerOrderState, trackingEta } from '../tracking/state.ts';
 import { normalizeCreation } from './input.ts';
 import type { OrderStatus, OrderTables } from './model.ts';
 import { OrderError, planTransition, requireOrderAccess } from './policy.ts';
@@ -26,7 +27,18 @@ function orderItems(db: Database, id: string) {
 }
 
 function orderResponse(
-  order: Order,
+  order: Pick<
+    Order,
+    | 'id'
+    | 'status'
+    | 'total'
+    | 'restaurant_id'
+    | 'payment_status'
+    | 'currency'
+    | 'created_at'
+    | 'updated_at'
+    | 'refund_required'
+  >,
   items: OrderResponse['items'],
   riderId?: string,
 ): OrderResponse {
@@ -183,6 +195,22 @@ export async function createOrder(
 }
 
 export async function readOrder(db: Database, id: string, actor: Actor) {
+  if (actor.role === 'CUSTOMER') {
+    const row = await readCustomerOrderState(db, {
+      orderId: id,
+      actorId: actor.id,
+    });
+    if (!row) throw missingOrder(actor);
+    const { state, items } = row;
+    return {
+      ...orderResponse(
+        { ...row, status: state.status, payment_status: state.payment_status },
+        items,
+        state.rider_id ?? undefined,
+      ),
+      eta: trackingEta(state),
+    };
+  }
   const order = await byId(db, id)
     .select(
       sql<string | null>`(

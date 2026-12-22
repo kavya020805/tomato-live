@@ -11,6 +11,7 @@ import {
   orderParams,
   orderQuery,
   orderResponse,
+  orderReadResponse,
   statusBody,
 } from './schemas.ts';
 import { createOrder, readOrder, transitionOrder } from './service.ts';
@@ -99,9 +100,9 @@ export function registerOrderRoutes(
         ...shared,
         summary: 'Read an order’s current state',
         description:
-          'Available to the owning customer, owning restaurant and admins. Riders require a verified active assignment. Foreign orders return 404.',
+          'Available to the owning customer, owning restaurant and admins. Riders require a verified active assignment. Foreign orders return 404. The owning customer receives the current delivery ETA and its heuristic uncertainty.',
         params: orderParams,
-        response: readResponses,
+        response: { ...readResponses, 200: orderReadResponse },
       },
     },
     (request) => readOrder(db, request.params.id, principal(request)),

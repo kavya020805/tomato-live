@@ -1,4 +1,5 @@
 import { Type, type Static } from '@sinclair/typebox';
+import { etaSchema } from '../eta/schema.ts';
 import { uuidSchema } from '../identity/model.ts';
 import { orderStatuses, paymentStatuses } from './model.ts';
 import { maxReasonLength } from './policy.ts';
@@ -114,3 +115,7 @@ export const orderResponse = Type.Object(
 
 export type CreateBody = Static<typeof createBody>;
 export type OrderResponse = Static<typeof orderResponse>;
+export const orderReadResponse = Type.Object(
+  { ...orderResponse.properties, eta: Type.Optional(etaSchema) },
+  closed,
+);

@@ -1,4 +1,5 @@
 import type { LifecycleEvent, TrackingState } from './state.ts';
+import type { DeliveryEta } from '../eta/estimate.ts';
 
 const uuid = '[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}';
 const offer = `(?:0|${uuid})`;
@@ -23,7 +24,11 @@ function event(name: string, data: object, id?: string) {
 export const streamClosed = (reason: string) =>
   event('stream_closed', { reason });
 
-export function lifecycleFrame(orderId: string, entry: LifecycleEvent) {
+export function lifecycleFrame(
+  orderId: string,
+  entry: LifecycleEvent,
+  eta?: DeliveryEta,
+) {
   const name =
     entry.status === 'DELIVERED'
       ? 'completed'
@@ -32,7 +37,11 @@ export function lifecycleFrame(orderId: string, entry: LifecycleEvent) {
         : 'status';
   return event(
     name,
-    { order_id: orderId, ...entry },
+    {
+      order_id: orderId,
+      ...entry,
+      ...(name !== 'status' && eta ? { eta } : {}),
+    },
     `v1.${orderId}.${entry.sequence}.status`,
   );
 }
@@ -41,7 +50,11 @@ function locationFields(state: TrackingState) {
   return { location: state.location, location_fresh: state.location !== null };
 }
 
-export function snapshotFrame(orderId: string, state: TrackingState) {
+export function snapshotFrame(
+  orderId: string,
+  state: TrackingState,
+  eta: DeliveryEta,
+) {
   return event(
     'snapshot',
     {
@@ -51,11 +64,17 @@ export function snapshotFrame(orderId: string, state: TrackingState) {
       payment_status: state.payment_status,
       rider_id: state.rider_id,
       ...locationFields(state),
-      eta: null,
+      eta,
       server_time: state.server_time,
     },
     `v1.${orderId}.${state.version}.snapshot.${state.payment_status}.${state.offer_id ?? 0}.${state.location_revision ?? 0}`,
   );
+}
+
+// ETA is replaceable state. Leaving out the ID preserves the last durable
+// lifecycle cursor even when an estimate changes between GPS observations.
+export function etaFrame(orderId: string, eta: DeliveryEta) {
+  return event('eta', { order_id: orderId, eta });
 }
 
 export function* changeFrames(

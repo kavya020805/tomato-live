@@ -2,10 +2,12 @@ import type { FastifyBaseLogger, FastifyReply } from 'fastify';
 import type { Kysely } from 'kysely';
 import type { AppConfig } from '../config.ts';
 import type { DatabaseTables } from '../db/database.ts';
+import { etaChanged, type DeliveryEta } from '../eta/estimate.ts';
 import { sendError } from '../http-errors.ts';
 import { unauthorized } from '../identity/auth.ts';
 import {
   changeFrames,
+  etaFrame,
   lifecycleFrame,
   snapshotFrame,
   streamClosed,
@@ -15,6 +17,7 @@ import { startTrackingListener } from './listener.ts';
 import {
   readTrackingStates,
   terminal,
+  trackingEta,
   type TrackingKey,
   type TrackingState,
 } from './state.ts';
@@ -42,6 +45,7 @@ interface Group extends TrackingKey {
   key: string;
   streams: Set<Subscriber>;
   state?: TrackingState;
+  publishedEta?: DeliveryEta;
   invalidation: number;
   refreshAt: number;
   authorizedUntil: number;
@@ -206,7 +210,12 @@ export class TrackingGateway {
     return false;
   }
 
-  private open(group: Group, stream: Subscriber, state: TrackingState) {
+  private open(
+    group: Group,
+    stream: Subscriber,
+    state: TrackingState,
+    eta: DeliveryEta,
+  ) {
     if (Date.now() >= stream.expiresAt)
       return this.finish(group, stream, 'token_expired');
     const { reply, cursor } = stream;
@@ -226,12 +235,12 @@ export class TrackingGateway {
       for (const entry of state.history) {
         if (
           entry.sequence > cursor.sequence &&
-          !this.write(group, stream, lifecycleFrame(group.orderId, entry))
+          !this.write(group, stream, lifecycleFrame(group.orderId, entry, eta))
         )
           return;
       }
     }
-    this.write(group, stream, snapshotFrame(group.orderId, state));
+    this.write(group, stream, snapshotFrame(group.orderId, state, eta));
     if (!stream.closed && terminal(state.status)) this.finish(group, stream);
   }
 
@@ -345,6 +354,7 @@ export class TrackingGateway {
         ) {
           state.location = null;
           state.location_revision = null;
+          state.eta_evidence.gps = 'OFFLINE';
         }
         const previous = group.state;
         group.state = state;
@@ -362,26 +372,33 @@ export class TrackingGateway {
             ? Infinity
             : readStarted + state.fresh_for_ms;
 
+        const eta = trackingEta(state);
+        const ended = terminal(state.status);
+        const frames: string[] = [];
+        if (previous) {
+          for (const entry of state.history) {
+            if (entry.sequence > previous.version)
+              frames.push(lifecycleFrame(group.orderId, entry, eta));
+          }
+          if (!ended) {
+            frames.push(...changeFrames(group.orderId, previous, state));
+            if (group.publishedEta && etaChanged(group.publishedEta, eta)) {
+              frames.push(etaFrame(group.orderId, eta));
+              group.publishedEta = eta;
+            }
+          }
+        }
+        group.publishedEta ??= eta;
         for (const stream of streams) {
           if (stream.closed) continue;
           if (!stream.opened) {
-            this.open(group, stream, state);
+            this.open(group, stream, state, eta);
             continue;
           }
-          if (!previous) continue;
-          for (const entry of state.history) {
-            if (
-              entry.sequence > previous.version &&
-              !this.write(group, stream, lifecycleFrame(group.orderId, entry))
-            )
-              break;
+          for (const frame of frames) {
+            if (!this.write(group, stream, frame)) break;
           }
-          if (stream.closed) continue;
-          if (terminal(state.status)) this.finish(group, stream);
-          else
-            for (const frame of changeFrames(group.orderId, previous, state)) {
-              if (!this.write(group, stream, frame)) break;
-            }
+          if (ended) this.finish(group, stream);
         }
       }
     } catch {

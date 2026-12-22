@@ -114,6 +114,7 @@ describe('orders on real PostgreSQL and PostGIS', () => {
       { migrationName: '0006_dispatch', direction: 'Up', status: 'Success' },
       { migrationName: '0007_assignments', direction: 'Up', status: 'Success' },
       { migrationName: '0008_tracking', direction: 'Up', status: 'Success' },
+      { migrationName: '0009_eta', direction: 'Up', status: 'Success' },
     ]);
     expect(await migrateToLatest(db)).toEqual({ results: [] });
     await db
@@ -426,7 +427,23 @@ describe('orders on real PostgreSQL and PostGIS', () => {
 
   it('exposes only authorized current state and conceals foreign order IDs', async () => {
     const order = await placed('ownership');
-    for (const actor of [customer, restaurant, admin]) {
+    const owned = await read(order.id, customer);
+    expect(owned.statusCode).toBe(200);
+    expect(owned.json()).toEqual({
+      ...order,
+      eta: {
+        stage: 'AWAITING_PAYMENT',
+        method: 'UNAVAILABLE',
+        reason: 'PAYMENT_REQUIRED',
+        confidence: null,
+        remaining_seconds: null,
+        lower_seconds: null,
+        upper_seconds: null,
+        estimated_arrival_at: null,
+        updated_at: expect.any(String),
+      },
+    });
+    for (const actor of [restaurant, admin]) {
       const response = await read(order.id, actor);
       expect(response.statusCode).toBe(200);
       expect(response.json()).toEqual(order);

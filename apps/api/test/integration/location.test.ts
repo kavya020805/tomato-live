@@ -93,6 +93,7 @@ beforeAll(async () => {
       { migrationName: '0006_dispatch', direction: 'Up', status: 'Success' },
       { migrationName: '0007_assignments', direction: 'Up', status: 'Success' },
       { migrationName: '0008_tracking', direction: 'Up', status: 'Success' },
+      { migrationName: '0009_eta', direction: 'Up', status: 'Success' },
     ],
   });
   expect(await migrateToLatest(db)).toEqual({ results: [] });
@@ -443,6 +444,103 @@ it('rechecks a blocked conflict against the committed winner', async () => {
   });
   expect(await pending).toBe(409);
   expect(await locations()).toMatchObject([pickup]);
+});
+
+it('learns bounded movement across pools and isolates rejected, noisy and implausible pings', async () => {
+  const now = await clock();
+  const send = (seconds: number, offset: number, app: number) =>
+    ping(
+      rider,
+      {
+        ...pickup,
+        lat: pickup.lat + offset,
+        observed_at: new Date(now + seconds * 1000).toISOString(),
+      },
+      rider.id,
+      app,
+    );
+  expect((await send(-9, 0, 0)).statusCode).toBe(200);
+  expect((await send(-6, 0.00015, 1)).statusCode).toBe(200);
+  const [first] = await locations();
+  expect(first).toMatchObject({
+    speed_samples: 1,
+    speed_mps: expect.any(Number),
+  });
+  expect(first!.speed_mps).toBeCloseTo(0.35 * (16.61 / 3) + 0.65 * 5, 2);
+  expect((await send(-3, 0.00042, 0)).statusCode).toBe(200);
+  const [second] = await locations();
+  expect(second).toMatchObject({ speed_samples: 2 });
+  expect(second!.speed_mps).toBeCloseTo(
+    0.35 * (29.9 / 3) + 0.65 * first!.speed_mps!,
+    2,
+  );
+  for (const seconds of [-3, -4, -20]) {
+    expect((await send(seconds, 1, 1)).statusCode).toBe(409);
+    expect(await locations()).toEqual([second]);
+  }
+  for (const [seconds, offset] of [
+    [0, 0.000425],
+    [2.4, 0.000425],
+  ] as const) {
+    expect((await send(seconds, offset, 1)).statusCode).toBe(200);
+    expect(await locations()).toMatchObject([
+      {
+        movement_at: second!.movement_at,
+        speed_mps: second!.speed_mps,
+        speed_samples: 2,
+      },
+    ]);
+  }
+  expect((await send(4.5, 0.01, 0)).statusCode).toBe(200);
+  expect(await locations()).toMatchObject([
+    { lat: pickup.lat + 0.01, speed_mps: null, speed_samples: 0 },
+  ]);
+});
+
+it('starts a fresh speed window after a long gap and after changing timestamp source', async () => {
+  const now = await clock();
+  await db
+    .insertInto('rider_locations')
+    .values({
+      rider_id: rider.id,
+      position: sql`ST_Point(72.5714, 23.0225, 4326)::geography`,
+      received_at: new Date(now - 65_000),
+      observed_at: new Date(now - 65_000),
+      movement_at: new Date(now - 65_000),
+      speed_mps: 9,
+      speed_samples: 2,
+    })
+    .execute();
+  expect(
+    (
+      await ping(rider, {
+        ...pickup,
+        observed_at: new Date(now - 4000).toISOString(),
+      })
+    ).statusCode,
+  ).toBe(200);
+  expect(await locations()).toMatchObject([
+    { speed_mps: null, speed_samples: 0 },
+  ]);
+  expect(
+    (
+      await ping(rider, {
+        ...pickup,
+        lat: pickup.lat + 0.00015,
+        observed_at: new Date(now - 1000).toISOString(),
+      })
+    ).statusCode,
+  ).toBe(200);
+  const [moving] = await locations();
+  expect(moving).toMatchObject({ speed_samples: 1 });
+  expect((await ping(rider)).statusCode).toBe(200);
+  const [saved] = await locations();
+  expect(saved).toMatchObject({
+    speed_mps: null,
+    speed_samples: 0,
+    observed_at: null,
+    movement_at: moving!.movement_at,
+  });
 });
 
 it('moves distinct riders through both pools while searches read committed points', async () => {

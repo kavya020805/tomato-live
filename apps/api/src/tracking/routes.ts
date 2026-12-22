@@ -2,6 +2,7 @@ import { Type, type Static } from '@sinclair/typebox';
 import type { FastifyInstance } from 'fastify';
 import type { Kysely } from 'kysely';
 import type { DatabaseTables } from '../db/database.ts';
+import { etaExample } from '../eta/schema.ts';
 import { errorResponse, sendError } from '../http-errors.ts';
 import { authenticate, requireRoles } from '../identity/auth.ts';
 import { orderParams, orderQuery } from '../orders/schemas.ts';
@@ -29,7 +30,7 @@ export function registerTrackingRoute(
         tags: ['Orders'],
         summary: 'Track an order as its owner over Server-Sent Events',
         description:
-          'Bearer-authenticated fetch stream. A valid order cursor replays later lifecycle events before the snapshot. Assignment and GPS recover from current state. Terminal orders close the stream. ETA is null in Phase 6A.',
+          'Bearer-authenticated fetch stream. A valid order cursor replays later lifecycle events before the current snapshot, including ETA. An eta event reports meaningful changes. Terminal lifecycle events carry the final ETA and close the stream.',
         security: [{ bearerAuth: [] }],
         params: orderParams,
         querystring: orderQuery,
@@ -38,7 +39,15 @@ export function registerTrackingRoute(
           200: {
             description:
               'SSE frames with JSON data, lifecycle cursor IDs and heartbeat comments.',
-            content: { 'text/event-stream': { schema: Type.String() } },
+            content: {
+              'text/event-stream': {
+                schema: Type.String(),
+                example: `event: eta\ndata: ${JSON.stringify({
+                  order_id: '74abe624-d214-4de2-92b4-a0f005754203',
+                  eta: etaExample,
+                })}\n\n`,
+              },
+            },
           },
           400: errorResponse,
           401: errorResponse,

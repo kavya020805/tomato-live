@@ -1,6 +1,7 @@
 import { sql, type Kysely } from 'kysely';
 import type { DatabaseTables } from '../db/database.ts';
 import { geography, type Coordinates } from '../identity/actors.ts';
+import { locationFreshSeconds } from './service.ts';
 
 export interface NearbySearch {
   pickup: Coordinates;
@@ -19,7 +20,7 @@ export interface NearbyRider {
 // scalar lookup avoids rescanning actors for every point when PostGIS
 // underestimates broad searches (see docs/GEOSPATIAL.md).
 export const onlineRider = sql<boolean>`
-  l.received_at > statement_timestamp() - interval '60 seconds'
+  l.received_at > statement_timestamp() - make_interval(secs => ${locationFreshSeconds})
   AND (SELECT a.active AND a.role = 'RIDER' FROM actors a WHERE a.id = l.rider_id)
 `;
 

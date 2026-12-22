@@ -140,11 +140,30 @@ async function upgrade() {
   const pending = before.find((row) => row.state === 'PENDING')!;
   expect((await accept(pending)).statusCode).toBe(200);
   const accepted = await offers();
+  expect((await createMigrator(db).migrateTo('0008_tracking')).results).toEqual(
+    [{ migrationName: '0008_tracking', direction: 'Up', status: 'Success' }],
+  );
+  const locations =
+    await sql`SELECT rider_id, position, received_at, observed_at FROM rider_locations`.execute(
+      db,
+    );
+  expect(locations.rows).toHaveLength(1);
   expect((await migrateToLatest(db)).results).toEqual([
-    { migrationName: '0008_tracking', direction: 'Up', status: 'Success' },
+    { migrationName: '0009_eta', direction: 'Up', status: 'Success' },
   ]);
   expect(await migrateToLatest(db)).toEqual({ results: [] });
   expect(await offers()).toEqual(accepted);
+  const upgradedLocations =
+    await sql`SELECT rider_id, position, received_at, observed_at,
+    movement_at, speed_mps, speed_samples FROM rider_locations`.execute(db);
+  expect(upgradedLocations.rows).toEqual(
+    locations.rows.map((row) => ({
+      ...(row as object),
+      movement_at: null,
+      speed_mps: null,
+      speed_samples: 0,
+    })),
+  );
   expect(
     (await offers()).find((row) => row.state === 'ACCEPTED'),
   ).toMatchObject({
