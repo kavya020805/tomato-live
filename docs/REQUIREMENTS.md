@@ -30,9 +30,13 @@
 | Product     | Premium responsive operations dashboard with a real map, live riders and data-backed metrics. Customer tracking, restaurant and rider workflows, and accessible, polished UI.                                                 |
 | Engineering | Docker deployment, persistent data, CI, structured logging, health and readiness, graceful shutdown, reproducible setup, documentation, AI usage log and walkthrough. Keep credentials out of the repository and git history. |
 
+## Phase 5B delivery verification
+
+M2, M4 and G1 extend through [offer acceptance](API_CONTRACT.md#offer-acceptance), active assignment access, pickup, delivery and pre-pickup cancellation. Verify database deadlines after lock waits, active retries, rollback, restart and independent capacity-two releases across pools. The [focused workload](DISPATCH.md#capacity-reuse-on-22-december-2026) must deliver all 300 orders through 200 slots with zero duplicates, lost orders or residual occupancy. The two-minute G2 simulator remains open.
+
 ## Phase 5A dispatch verification
 
-M4 and G1 cover durable processing, nearest eligible discovery, capacity, cancellation, expiry, rotation and authenticated reads across pools. Verify [the 300-order burst](DISPATCH.md) fills 200 slots across 100 riders and retains 100 queued orders. Verify post-lock freshness, rollback, shutdown, restart and a real deadline. Assignment, acceptance and the full G2 lifecycle remain open.
+M4 and G1 cover durable processing, nearest eligible discovery, capacity, cancellation, expiry, rotation and authenticated reads across pools. Verify [the 300-order burst](DISPATCH.md) fills 200 slots across 100 riders and retains 100 queued orders. Verify post-lock freshness, rollback, shutdown, restart and a real deadline. Phase 5B builds on these checks.
 
 ## Phase 4 location verification
 
@@ -44,7 +48,7 @@ M6 is implemented for `payment.succeeded`. Verify [signed input and response sem
 
 ## Phase 2 order verification
 
-M2 implements creation, authorized retrieval, the order transition policy and cancellation history. Verify one order, one initial event and one set of items across concurrent same-key requests. Verify a durable dispatch request on READY for the producer side of M4. The payment gate for M6 reads the persisted payment status under the order lock. Phase 2 tests use isolated paid database fixtures. Phase 3 adds public confirmation. Phase 5A consumes requests. Verified rider assignments remain future work. See the [order API defaults and routes](API_CONTRACT.md#implemented-order-endpoints).
+M2 implements creation, authorized retrieval, the order transition policy and cancellation history. Verify one order, one initial event and one set of items across concurrent same-key requests. Verify a durable dispatch request on READY for the producer side of M4. The payment gate for M6 reads the persisted payment status under the order lock. Phase 2 tests use isolated paid database fixtures. Phase 3 adds public confirmation. Phase 5A consumes requests. Phase 5B verifies rider assignments. See the [order API defaults and routes](API_CONTRACT.md#implemented-order-endpoints).
 
 ## Evaluator hooks
 
@@ -80,7 +84,7 @@ Response shape with illustrative token placeholders
 
 ### Discovering and accepting offers
 
-`GET /api/riders/:id/offers` returns the shape below. Phase 5B will accept via `POST /api/riders/:id/offers/:offerId/accept`.
+`GET /api/riders/:id/offers` returns the shape below. Riders accept via `POST /api/riders/:id/offers/:offerId/accept`.
 
 ```json
 { "offers": [{ "offer_id": "...", "order_id": "..." }] }

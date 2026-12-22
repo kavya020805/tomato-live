@@ -1,5 +1,9 @@
 # AI usage log
 
+## 22 December 2026 — Phase 5B
+
+Codex inspected the Phase 5A constraints on PostgreSQL, implemented conversion, lifecycle access and release, and added real lock, rollback and HTTP tests. A test initially woke an unrelated pending deadline. Restricting its artificial wake-up to missed requests isolated capacity reuse. The first benchmark log collection failed after the database audit. The runner now allows a larger Docker output buffer and retains separate sanitized results. Review active retry semantics and the [measured retry policy](DISPATCH.md#capacity-reuse-on-22-december-2026) with the evaluator.
+
 ## 22 December 2026 — Phase 5A
 
 Codex reviewed the READY and cancellation transactions, designed the bounded slot and due-time queue, implemented matching, workers and rider reads, and wrote the integration tests, Docker smoke, benchmark and [decision record](DISPATCH.md). A forced database disconnect exposed a second client error event. The pool now handles that event as well as the rejected query. Review the provisional radius, offline policy and rotation with the evaluator. Acceptance and assignment are deferred.

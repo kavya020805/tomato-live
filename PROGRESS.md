@@ -1,5 +1,13 @@
 # Project progress
 
+## Phase 5B complete locally · 22 December 2026 IST
+
+- Migration `0007_assignments` retains both live unique keys. The [acceptance API](docs/API_CONTRACT.md#offer-acceptance) converts one pending row in place, stops matching and leaves the paid READY lifecycle unchanged. Active riders can read, pick up and deliver their assigned orders. READY cancellation retains acceptance, payment and refund review.
+- Pinned Node 24.24.0 and pnpm 10.34.10 passed `pnpm check` with production build and `pnpm test:integration`. **129 unit and 165 real PostgreSQL/PostGIS tests passed** with no skips. Fresh migration, populated Phase 5A upgrade (pending, expired, cancelled), rerun, 410 evaluator tokens and two API pools passed. One incorrect forced queue wake-up in a test was narrowed to missed requests. All release assertions remain.
+- Verified 100 successful acknowledgements of one assignment, deadline crossing under a real offer lock, exact equality rejection by constraint, post-wait activity and GPS checks, worker and cancellation races, independent slots, concurrent delivery and rollback at conversion, queue closure, pickup, delivery and cancellation.
+- Both Compose validations, Docker build, compiled migrations twice and signed HTTP smoke passed. Verified database outage recovery, actual expiry, assignment after API and worker restart past its deadline, full order history, idempotent creation replay, two active deliveries and capacity reuse. No sensitive values detected in smoke logs. Dependency audit returned no known vulnerabilities.
+- [Final reuse benchmark](docs/DISPATCH.md#capacity-reuse-on-22-december-2026) delivered all 300 orders through 200 slots in 23.020 seconds with simulated timing. The first run failed collecting logs. Two subsequent runs passed. Staged Gitleaks scans passed and local evidence and `.env` remain ignored. [Hosted CI](https://github.com/kavya020805/tomato-live/actions/workflows/ci.yml) runs on push. No external deployment. SSE, ETA, batching, surge scoring and the full simulator remain open.
+
 ## Phase 5A complete locally · 22 December 2026 IST
 
 - Migration `0006_dispatch` extends the READY queue with due times and persists historical offers. The worker locks the order first, reserves a bounded rider slot for 30 seconds and rotates after expiry. READY cancellation releases the reservation atomically. [Offer retrieval](docs/API_CONTRACT.md#rider-offers) is rider-only. Acceptance and assignment remain Phase 5B.

@@ -69,9 +69,9 @@ Use `pnpm` directly when the pinned version is active, or prefix it with `corepa
 
 ### Dispatch
 
-Run `pnpm db:migrate`, then `pnpm dev` and `pnpm worker` in separate terminals. To run both in the API process set `DISPATCH_WORKER_ENABLED=true` and start only the API. Production Compose enables this by default. A paid READY transition queues matching. Send a fresh rider ping near the pickup and poll the [offers route](docs/API_CONTRACT.md#rider-offers).
+Run `pnpm db:migrate`, then `pnpm dev` and `pnpm worker` in separate terminals. To run both in the API process set `DISPATCH_WORKER_ENABLED=true` and start only the API. Production Compose enables this by default. A paid READY transition queues matching. Send a fresh rider ping near the pickup and poll the [offers route](docs/API_CONTRACT.md#rider-offers). Accept the intended offer, then post `PICKED_UP` and `DELIVERED` as the assigned rider. Each step uses the rider’s bearer token.
 
-Build `docker build -t tomato-live-api:smoke .` before `pnpm payment:smoke` (signed checkout through real expiry) or `pnpm dispatch:bench` (isolated two-process burst). See [dispatch design and measurements](docs/DISPATCH.md).
+Build `docker build -t tomato-live-api:smoke .` before `pnpm payment:smoke` (signed checkout through real expiry), `pnpm dispatch:bench` (isolated two-process burst) or `pnpm reuse:bench` (300 HTTP deliveries with simulated timing). See [dispatch design and measurements](docs/DISPATCH.md).
 
 ### API container
 
@@ -87,22 +87,23 @@ docker run --rm --network tomato-live_default --env DATABASE_URL --env JWT_SECRE
 
 ### Current endpoints
 
-| Route                           | Behavior                                                                                         |
-| ------------------------------- | ------------------------------------------------------------------------------------------------ |
-| `GET /health`                   | `200` with `{ "status": "ok" }` as long as the process can serve requests                        |
-| `GET /ready`                    | `200` with `{ "status": "ready" }` when PostgreSQL and PostGIS respond, or `503`                 |
-| `GET /docs`                     | Swagger UI                                                                                       |
-| `GET /docs/json`                | OpenAPI JSON                                                                                     |
-| `POST /api/auth/login`          | `200` with an access token and safe actor data for a seeded account                              |
-| `GET /api/auth/me`              | `200` with the bearer token holder's identity                                                    |
-| `GET /api/actors/:id`           | `200` for the actor or an admin, subject to resource availability                                |
-| `POST /api/eval/actors`         | `200` with actor IDs and tokens when enabled, otherwise `404`                                    |
-| `GET /api/riders/:id/offers`    | Own pending offers before their 30-second deadline.                                              |
-| `POST /api/riders/:id/location` | Active rider's own GPS ping. Returns 200 or 409 for stale observations.                          |
-| `POST /api/orders`              | Customer checkout with `Idempotency-Key`. `201` for creation and `200` for an equivalent replay. |
-| `GET /api/orders/:id`           | `200` with current state for the owning customer, owning restaurant or admin.                    |
-| `POST /api/payments/webhook`    | Authenticates X-Signature over the original bytes. One settlement per event and per order.       |
-| `POST /api/orders/:id/status`   | `200` after a permitted transition. `409` for a state conflict.                                  |
+| Route                                         | Behavior                                                                                         |
+| --------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `GET /health`                                 | `200` with `{ "status": "ok" }` as long as the process can serve requests                        |
+| `GET /ready`                                  | `200` with `{ "status": "ready" }` when PostgreSQL and PostGIS respond, or `503`                 |
+| `GET /docs`                                   | Swagger UI                                                                                       |
+| `GET /docs/json`                              | OpenAPI JSON                                                                                     |
+| `POST /api/auth/login`                        | `200` with an access token and safe actor data for a seeded account                              |
+| `GET /api/auth/me`                            | `200` with the bearer token holder's identity                                                    |
+| `GET /api/actors/:id`                         | `200` for the actor or an admin, subject to resource availability                                |
+| `POST /api/eval/actors`                       | `200` with actor IDs and tokens when enabled, otherwise `404`                                    |
+| `GET /api/riders/:id/offers`                  | Own pending offers before their 30-second deadline.                                              |
+| `POST /api/riders/:id/offers/:offerId/accept` | Accept your offer before expiry or acknowledge an active assignment.                             |
+| `POST /api/riders/:id/location`               | Active rider's own GPS ping. Returns 200 or 409 for stale observations.                          |
+| `POST /api/orders`                            | Customer checkout with `Idempotency-Key`. `201` for creation and `200` for an equivalent replay. |
+| `GET /api/orders/:id`                         | `200` with current state for the owning customer, owning restaurant, assigned rider or admin.    |
+| `POST /api/payments/webhook`                  | Authenticates X-Signature over the original bytes. One settlement per event and per order.       |
+| `POST /api/orders/:id/status`                 | `200` after a permitted transition. `409` for a state conflict.                                  |
 
 The local Swagger UI is available at [localhost:3000/docs](http://localhost:3000/docs). App errors include `error.code`, `error.message` and `error.request_id`. Responses expose that same server-generated ID in `X-Request-ID`.
 
@@ -129,13 +130,13 @@ To exercise the whole flow in isolation, run `docker build -t tomato-live-api:sm
 | Workspace, API probes, OpenAPI, PostGIS, migrations, containers and CI | Phase 0                                                         |
 | M1 authentication, role/ownership guards and identity route validation | Phase 1. Phase 2 applies these controls to orders.              |
 | Evaluation actor provisioning                                          | Phase 1                                                         |
-| M2 order state and idempotency                                         | Phase 2. Pickup and delivery await verified assignments.        |
+| M2 order state and idempotency                                         | Phase 5B. Authorized through delivery and cancellation.         |
 | M3 geospatial rider availability                                       | Phase 4. GPS ingestion, freshness and indexed candidate search. |
-| M4 durable dispatch and offers                                         | Phase 5A. Reservations and rotation. Acceptance pending.        |
+| M4 durable dispatch and offers                                         | Phase 5B. Reservations, rotation, acceptance and release.       |
 | M5 authenticated SSE tracking                                          | Planned                                                         |
 | M6 signed payment webhooks                                             | Phase 3. Signed settlement, replay rejection and refund review. |
 | M7 grounded AI support                                                 | Planned                                                         |
-| G1 dispatch race tests and G2 simulator                                | G1 tested through offers. G2 remains planned.                   |
+| G1 dispatch race tests and G2 simulator                                | G1 tested through delivery and slot reuse. G2 remains planned.  |
 | Bonuses, operations dashboard and actor workflows                      | Planned                                                         |
 
 ### Test logins

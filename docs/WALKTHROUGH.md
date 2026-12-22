@@ -17,6 +17,19 @@ Seed demo accounts and log in as a customer. Call `/api/auth/me` and read the sa
 9. **How do admins get accounts?** An operator supplies separate local secrets to an explicit seed command. The public API only authenticates existing accounts. Evaluator input supports only customer, restaurant and rider counts.
 10. **How do order routes enforce ownership?** The order policies compare the verified principal to the stored customer or restaurant ID. Admin read and cancellation are explicit grants. Rider access requires verified assignment evidence.
 
+## Phase 5B interview questions
+
+1. **Can two riders get the same order?** Every writer locks the order first. A partial unique index also allows only one occupied offer for that order.
+2. **What bounds capacity?** Each occupied slot is unique per rider. The profile foreign key fixes its limit and a check bounds the slot number.
+3. **Why keep the slot on acceptance?** The rider already holds it. Updating the same row preserves both keys without a release window.
+4. **What happens at 30 seconds?** First acceptance fails even if a worker has yet to clear the pending slot.
+5. **What if a request waits?** The write samples the database clock after the last lock. The integration test observes a blocked backend on both sides of the deadline using its query start and the database clock.
+6. **Why can the rider retry later?** The deadline governs conversion. A committed active assignment remains valid through pickup and can be acknowledged without another write.
+7. **What survives restart?** The accepted offer and closed request commit together. A new API reads them and workers skip closed requests.
+8. **What frees one slot?** Delivery resolves only the active row for that order and rider. A delayed call cannot touch a different order reusing the slot.
+9. **Which operation wins cancellation races?** If acceptance commits first, cancellation may still succeed, retaining acceptance and payment evidence. Pickup first blocks cancellation. Cancellation first prevents both.
+10. **Why inspect PostgreSQL?** A hundred HTTP successes can acknowledge one assignment. Check distinct orders, occupied intervals, payment evidence and delivery events to detect duplicates or missing work.
+
 ## Phase 5A interview questions
 
 Follow the [transaction sequence and lock table](DISPATCH.md) while explaining the following.

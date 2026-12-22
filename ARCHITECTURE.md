@@ -40,7 +40,7 @@ Creation reserves `(customer_id, idempotency_key)` with a targeted `INSERT … O
 
 Status writes lock the order first and evaluate one transition policy against the row returned under lock. That row supplies ownership, lifecycle and payment state. The update and next numbered event commit together. For READY, the same transaction adds one dispatch request referencing that READY event. Paid cancellation records actor, previous state, time and reason in history, keeps payment evidence and marks refund review outstanding.
 
-READY cancellation invalidates the request and releases any reservation atomically. Rider order access remains closed until verified assignment.
+READY cancellation invalidates the request and releases any reservation atomically. A single query reads the order and its active rider. Lifecycle writers load the assignment in a new statement after the order lock so a concurrent acceptance is visible. Only the assigned rider can pick up and deliver. Terminal resolution revokes rider access.
 
 ## Implemented in Phase 3
 
@@ -68,6 +68,10 @@ Changing the indexed point creates heap versions and index entries, prevents HOT
 
 Migration `0006_dispatch` extends READY requests with scheduling and adds offer history. The [dispatch decision and sequence diagram](docs/DISPATCH.md) explain order-first queue claims, database-enforced slots, time checks and recovery. A pending offer consumes capacity without changing payment or order state. The server owns the optional shared worker. The standalone entry point uses the same module.
 
+## Implemented in Phase 5B
+
+`0007_assignments` keeps the offer as the sole record of slot occupancy. Acceptance sets `accepted_at` and copies that timestamp to the request’s `assigned_at`. This closes matching without advancing order version or changing payment. `invalidated_at` separately records READY cancellation, including after assignment. The due index covers only open requests. Pickup and delivery use the existing transition policy and append one event each. The [lock order and conversion sequence](docs/DISPATCH.md#assignment-conversion) apply across processes.
+
 ## Planned system
 
 ```mermaid
@@ -93,11 +97,11 @@ The API and worker have separate entry points and share domain modules. Both can
 
 ### Proposed data model
 
-| Record                       | Relationship and purpose                                                                                                                    |
-| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| Payments and webhook events  | Implemented. Orders own payment status. One accepted provider event per order records the amount.                                           |
-| Rider locations              | One latest-position row per rider, with coordinates and server-received time.                                                               |
-| Jobs, offers and assignments | Jobs link to orders. Offers reserve capacity for a rider and order until expiry or acceptance. Assignments record active and released work. |
+| Record                       | Relationship and purpose                                                                                                   |
+| ---------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| Payments and webhook events  | Implemented. Orders own payment status. One accepted provider event per order records the amount.                          |
+| Rider locations              | One latest-position row per rider, with coordinates and server-received time.                                              |
+| Jobs, offers and assignments | Jobs link to orders. Each occupied offer reserves one slot through acceptance and pickup. Terminal offers retain evidence. |
 
 ### Tracking
 

@@ -2,7 +2,7 @@
 
 ## Official routes
 
-The three order routes, signed payment webhook, rider location and offer retrieval, evaluation provisioning and Swagger UI are implemented. Tracking, offer acceptance and support routes are planned. [Evaluator hook examples](REQUIREMENTS.md#evaluator-hooks) preserve the documented requests and responses.
+The three order routes, signed payment webhook, rider location, offer retrieval and acceptance, evaluation provisioning and Swagger UI are implemented. Tracking and support routes are planned. [Evaluator hook examples](REQUIREMENTS.md#evaluator-hooks) preserve the documented requests and responses.
 
 | Method | Path                                     | Official details                                                                                                                                                            |
 | ------ | ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -83,7 +83,31 @@ HTTP 200 returns only pending offers for still-valid, paid READY requests, sorte
 }
 ```
 
-Acceptance is deferred to Phase 5B. Confirm the provisional 3 km radius, cooldown and offline behavior with the evaluator.
+### Offer acceptance
+
+`POST /api/riders/:id/offers/:offerId/accept` takes an active RIDER bearer JWT, two UUIDs, no query and either no body or `{}` as JSON. The principal must match the path and the stored recipient. HTTP 200 uses `Cache-Control: no-store` and this provisional shape
+
+```json
+{
+  "offer_id": "9654da62-d6da-41b8-822a-badf4a16bf2f",
+  "order_id": "cb7895ac-fdcc-4df6-b57f-75d40a54769a",
+  "rider_id": "44624854-05fa-47d4-9fb5-f3b8a0cb665d",
+  "status": "ACCEPTED"
+}
+```
+
+This status describes the assignment. First acceptance keeps the paid order READY, removes the pending listing and retains the slot. After locking, PostgreSQL must still see an eligible request, a receipt younger than 60 seconds and time strictly before expiry. Movement beyond the original selection radius is allowed. An identical retry for an active assignment (READY or PICKED_UP) acknowledges the committed result even after expiry or GPS loss. It cannot recreate work after delivery or cancellation.
+
+| HTTP      | Condition                                                                                                                        |
+| --------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| 400       | Invalid UUID, query, malformed JSON or unexpected body fields                                                                    |
+| 401       | Missing, invalid or inactive authentication                                                                                      |
+| 403       | Wrong role or rider path                                                                                                         |
+| 404       | `OFFER_NOT_FOUND` for a missing or another rider’s offer                                                                         |
+| 409       | `OFFER_UNAVAILABLE` for offline first acceptance, expired pending, superseded, cancelled, completed or otherwise ineligible work |
+| 413 / 415 | Body above 1 KiB or unsupported media type                                                                                       |
+
+Errors include a code, message and request ID. Confirm the success shape, active retry policy, 3 km radius, cooldown and offline behavior with the evaluator.
 
 ## Implemented order endpoints
 
@@ -109,19 +133,19 @@ All three routes require an active actor's bearer token. Requests and responses 
 - First creation returns `201` with `PLACED` and `PENDING`. Equivalent retries return `200` and the same creation result, including its original status, payment status and timestamps. JSON key order, UUID letter case, surrounding item-name whitespace and redundant matching totals are normalized. Line order is significant. Explicit delivery and omitted delivery are distinct even when the coordinates happen to match. Stored profile coordinates are excluded from request identity. Reuse with a changed request returns `409 IDEMPOTENCY_CONFLICT`.
 - Invalid input returns `400 VALIDATION_ERROR`. A missing or inactive restaurant returns `404 RESTAURANT_NOT_FOUND`. Non-customers receive `403 FORBIDDEN`.
 
-**GET /api/orders/:id** returns `200` with the current order. The owning customer, the owning restaurant and admins may read it. Missing orders and foreign customer or restaurant orders share `404 ORDER_NOT_FOUND`. In Phase 2, rider requests return `403 ASSIGNMENT_REQUIRED` independently of resource existence.
+**GET /api/orders/:id** returns `200` with the current order. The owning customer, the owning restaurant and admins may read it. Missing orders and foreign customer or restaurant orders share `404 ORDER_NOT_FOUND`. Only the currently assigned rider may read the order. All other rider reads and writes, including missing orders, pending offers and historical assignments, return `403 ASSIGNMENT_REQUIRED`. Current responses include `rider_id` only during active assignment. Creation and its replays always omit it. No slot, location or credential is returned.
 
 **POST /api/orders/:id/status** takes `{"status":"ACCEPTED"}` or a cancellation such as `{"status":"CANCELLED","reason":"Kitchen closed"}`. The body limit is 2 KiB. Success returns `200` with the updated order.
 
-| Transition                      | Authority and preconditions                                                                                                            |
-| ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `PLACED → ACCEPTED → READY`     | Owning restaurant. Each step requires `SUCCEEDED` payment. READY records a durable dispatch request.                                   |
-| `READY → PICKED_UP → DELIVERED` | Active verified assignment for the authenticated rider. Assignment verification is pending, so the HTTP routes deny riders in Phase 2. |
-| `PLACED → CANCELLED`            | Owning customer, owning restaurant or admin.                                                                                           |
-| `ACCEPTED → CANCELLED`          | Owning restaurant or admin.                                                                                                            |
-| `READY → CANCELLED`             | Admin. Invalidate the request and release any live offer atomically.                                                                   |
+| Transition                      | Authority and preconditions                                                                                                                                 |
+| ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `PLACED → ACCEPTED → READY`     | Owning restaurant. Each step requires `SUCCEEDED` payment. READY records a durable dispatch request.                                                        |
+| `READY → PICKED_UP → DELIVERED` | Active verified assignment for the authenticated rider. Send `{"status":"PICKED_UP"}` then `{"status":"DELIVERED"}`. No GPS or proximity proof is required. |
+| `PLACED → CANCELLED`            | Owning customer, owning restaurant or admin.                                                                                                                |
+| `ACCEPTED → CANCELLED`          | Owning restaurant or admin.                                                                                                                                 |
+| `READY → CANCELLED`             | Admin. Invalidate the request and release any pending or assigned slot atomically.                                                                          |
 
-An admin must supply a meaningful cancellation reason. Other eligible actors may omit it. Supplied reasons are trimmed, bounded to 240 characters and reject control characters. A paid cancellation leaves the payment status intact and sets `refund_required` to indicate a review obligation. Both `DELIVERED` and `CANCELLED` are terminal. Repeats, skips and backwards moves return `409 INVALID_ORDER_TRANSITION` or `409 ORDER_ALREADY_TERMINAL`. Restaurant transitions with pending or failed payment return `409 PAYMENT_REQUIRED`. Role mismatches return `403` and foreign order IDs use the read route's concealment policy.
+An admin must supply a meaningful cancellation reason. Other eligible actors may omit it. Supplied reasons are trimmed, bounded to 240 characters and reject control characters. A paid cancellation leaves the payment status intact and sets `refund_required` to indicate a review obligation. Both `DELIVERED` and `CANCELLED` are terminal. For callers who still have access, repeats, skips and backwards moves return `409 INVALID_ORDER_TRANSITION` or `409 ORDER_ALREADY_TERMINAL`. Restaurant transitions with pending or failed payment return `409 PAYMENT_REQUIRED`. Role mismatches return `403` and foreign order IDs use the read route's concealment policy.
 
 All routes return `401` for missing or invalid authentication, `400` for invalid path or request data, and generic `500` for unexpected errors. Write routes may return `413` or `415` for body or media type errors. The order payloads, monetary units, limits, role rules, replay status and error semantics above are provisional application defaults.
 

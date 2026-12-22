@@ -83,14 +83,14 @@ Run the standard migration command before routing pings to the new image. Migrat
 
 The [local HTTP and PostGIS measurements](GEOSPATIAL.md) retain the existing pool of ten per process and timeout budget. Include each API replica and standalone worker in connection budgeting. Track statement timeouts, WAL rate and vacuum progress under sustained movement.
 
-## Phase 5A dispatch operations
+## Phase 5B dispatch operations
 
-Apply `0006_dispatch` before enabling workers. Drain older API versions before starting dispatch so every READY cancellation knows how to release a slot. Production Compose defaults `DISPATCH_WORKER_ENABLED` to true. Local API startup defaults to false. Verify the start log, due queue age and pending offers separately from API probes. Monitor transaction failures, lock waits and overdue reservations.
+Drain older APIs and workers before applying migrations through `0007_assignments`. The migration validates existing rows and rebuilds the due index under database locks. Allow a maintenance window. Restart only assignment-aware binaries. Old workers can mistake accepted slots for expired reservations. Prefer a forward fix once assignments exist. Production Compose defaults `DISPATCH_WORKER_ENABLED` to true. Local API startup defaults to false. Verify the start log, due queue age and pending offers separately from API probes. Monitor transaction failures, lock waits and overdue reservations.
 
 - `DISPATCH_WORKER_CONCURRENCY` is 1–4 per process, default 2. In combined mode at least six of ten pool connections remain available to the API when workers are busy.
 - `DISPATCH_POLL_INTERVAL_MS` is 50–5000, default 250. `DISPATCH_RADIUS_METERS` is 1–50000, default 3000. Freshness and lifetime stay at 60 and 30 seconds.
 - For independent operation disable embedded polling and run `node apps/api/dist/worker.js` from the same image with `DATABASE_URL` and the tuning values. This entry point always runs dispatch and needs no signing secrets. Allow for its own ten-connection pool.
-- SIGTERM interrupts idle waits, drains active transactions and closes the pool. Abrupt exit leaves committed requests recoverable. During rollback retain a cancellation-aware API while reservations exist. Stop workers and drain or reconcile outstanding offers before returning to Phase 4.
+- SIGTERM interrupts idle waits, drains active transactions and closes the pool. Abrupt exit leaves committed requests recoverable. Monitor open requests with `assigned_at IS NULL AND invalidated_at IS NULL`. Count occupied slots with `slot_limit IS NOT NULL`. Investigate prolonged offline assignments manually before any intervention. Never clear an assigned slot just because its original deadline passed.
 
 ## Future SSE and frontend
 
