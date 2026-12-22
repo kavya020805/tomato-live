@@ -73,6 +73,7 @@ beforeAll(async () => {
       direction: 'Up',
       status: 'Success',
     },
+    { migrationName: '0006_dispatch', direction: 'Up', status: 'Success' },
   ]);
   expect(upgrade.error).toBeUndefined();
   expect(await migrateToLatest(db)).toEqual({ results: [] });

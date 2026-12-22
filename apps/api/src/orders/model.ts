@@ -55,6 +55,8 @@ export interface OrderTables {
     order_id: string;
     ready_sequence: number;
     created_at: Date;
+    next_attempt_at: Generated<Date>;
+    misses: Generated<number>;
     invalidated_at: Date | null;
   };
 }

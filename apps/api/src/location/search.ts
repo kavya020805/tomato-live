@@ -65,8 +65,8 @@ export function nearbyQuery({ pickup, radiusMeters, limit }: NearbySearch) {
   `;
 }
 
-// Discovery only. A future worker must recheck freshness and remaining
-// capacity under reservation locks before making an offer.
+// Discovery only. Dispatch applies capacity and rotation before LIMIT,
+// then rechecks the selected rider under locks in dispatch/reserve.ts.
 export async function findNearbyRiders(
   db: Kysely<DatabaseTables>,
   search: NearbySearch,

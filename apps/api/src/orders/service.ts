@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { sql, type Kysely, type Selectable, type Transaction } from 'kysely';
 import type { DatabaseTables } from '../db/database.ts';
+import { cancelOffers } from '../dispatch/process.ts';
 import { geography } from '../identity/actors.ts';
 import type { Actor } from '../identity/model.ts';
 import { normalizeCreation } from './input.ts';
@@ -200,7 +201,7 @@ export function transitionOrder(
     .transaction()
     .setIsolationLevel('read committed')
     .execute(async (tx) => {
-      // Payment and dispatch writers will acquire this order lock before related rows.
+      // Payment and dispatch writers acquire this order lock before related rows.
       const order = await byId(tx, id).forUpdate().executeTakeFirst();
       if (!order) throw new OrderError('ORDER_NOT_FOUND');
       const change = planTransition(order, actor, status, reason);
@@ -248,6 +249,7 @@ export function transitionOrder(
           .where('invalidated_at', 'is', null)
           .returning('order_id')
           .executeTakeFirstOrThrow();
+        await cancelOffers(tx, id);
       }
       return orderResponse(updated, await orderItems(tx, id));
     });
