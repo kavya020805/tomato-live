@@ -2,7 +2,7 @@
 
 ## Official routes
 
-The three order routes, signed payment webhook, rider location, offer retrieval and acceptance, evaluation provisioning and Swagger UI are implemented. Tracking and support routes are planned. [Evaluator hook examples](REQUIREMENTS.md#evaluator-hooks) preserve the documented requests and responses.
+Order creation, reads, transitions and tracking, the signed payment webhook, rider location, offer retrieval and acceptance, evaluation provisioning and Swagger UI are implemented. Support is planned. [Evaluator hook examples](REQUIREMENTS.md#evaluator-hooks) preserve the documented requests and responses.
 
 | Method | Path                                     | Official details                                                                                                                                                            |
 | ------ | ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -111,7 +111,7 @@ Errors include a code, message and request ID. Confirm the success shape, active
 
 ## Implemented order endpoints
 
-All three routes require an active actor's bearer token. Requests and responses use snake_case JSON. A successful order response is unwrapped and contains `id`, `status`, `total`, `restaurant_id`, `payment_status`, `currency`, `items`, `created_at`, `updated_at` and `refund_required`. IDs are UUIDs and timestamps are ISO 8601 UTC. Location snapshots and customer identity are kept in PostgreSQL.
+The JSON order routes require an active actor's bearer token. Requests and responses use snake_case JSON. A successful order response is unwrapped and contains `id`, `status`, `total`, `restaurant_id`, `payment_status`, `currency`, `items`, `created_at`, `updated_at` and `refund_required`. IDs are UUIDs and timestamps are ISO 8601 UTC. Location snapshots and customer identity are kept in PostgreSQL.
 
 **POST /api/orders** accepts either of the following bodies. The authenticated customer supplies the customer identity. Pickup always comes from the active restaurant profile.
 
@@ -148,6 +148,12 @@ All three routes require an active actor's bearer token. Requests and responses 
 An admin must supply a meaningful cancellation reason. Other eligible actors may omit it. Supplied reasons are trimmed, bounded to 240 characters and reject control characters. A paid cancellation leaves the payment status intact and sets `refund_required` to indicate a review obligation. Both `DELIVERED` and `CANCELLED` are terminal. For callers who still have access, repeats, skips and backwards moves return `409 INVALID_ORDER_TRANSITION` or `409 ORDER_ALREADY_TERMINAL`. Restaurant transitions with pending or failed payment return `409 PAYMENT_REQUIRED`. Role mismatches return `403` and foreign order IDs use the read route's concealment policy.
 
 All routes return `401` for missing or invalid authentication, `400` for invalid path or request data, and generic `500` for unexpected errors. Write routes may return `413` or `415` for body or media type errors. The order payloads, monetary units, limits, role rules, replay status and error semantics above are provisional application defaults.
+
+## Authenticated order tracking
+
+`GET /api/orders/:id/track` requires an active owning CUSTOMER bearer JWT. Missing, invalid or inactive authentication returns 401. Any other role returns 403. Missing and foreign orders share 404. Invalid input returns 400. Process and actor limits return 429. Tracking reads that fail during admission can return 503.
+
+HTTP 200 uses `text/event-stream`. A new stream emits a `snapshot`, then `status`, `payment`, `assignment` and `location` as they change. `completed` and `cancelled` end the stream. A reconnect with `Last-Event-ID` can receive durable lifecycle events before its current snapshot. Fresh position is available only through an active assignment. Phase 6A supplies `eta: null`. See the [event shapes, cursor rules, privacy and authenticated fetch examples](TRACKING.md).
 
 ## Signed payment webhook
 

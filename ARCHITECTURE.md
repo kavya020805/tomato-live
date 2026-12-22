@@ -12,7 +12,7 @@ Restaurant pickup and optional customer default delivery are `geography(Point, 4
 
 One typed Kysely instance serves readiness, identity reads and writes in each API process. The old probe wrapper owned the pool without exposing the client, which would have forced identity either to open a second pool or bypass the wrapper. The factory now passes the database client from that same wrapper to the modules and keeps the original close hook. The migration runner and seed CLI each own their own short-lived pool because they run as separate processes.
 
-Fastify JWT signs and verifies HS256 with a 32-byte runtime key. Verification requires the expected issuer, audience, UUID subject, role and timestamps. The authentication hook reads the active actor by ID and compares its role to the claim. Route policies then use the database-derived principal to enforce ownership and explicit role grants. Authenticated browser tracking can later use `fetch` with an Authorization header and consume a streaming response. The bearer token stays in the header.
+Fastify JWT signs and verifies HS256 with a 32-byte runtime key. Verification requires the expected issuer, audience, UUID subject, role and timestamps. The authentication hook reads the active actor by ID and compares its role to the claim. Route policies then use the database-derived principal to enforce ownership and explicit role grants. Browser tracking uses `fetch` with an Authorization header and consumes a streaming response.
 
 Argon2id hashes use 19 MiB of memory, two passes and parallelism of one. Wrong passwords, unknown logins and inactive actors share one 401 message and execute a verification with the same cost parameters. Login limits each socket IP to ten attempts per minute per process and caps simultaneous login work at four. Multi-instance deployments would need shared abuse controls and an explicit trusted proxy configuration. [OWASP password storage guidance](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html).
 
@@ -76,6 +76,10 @@ Migration `0006_dispatch` extends READY requests with scheduling and adds offer 
 
 The [transaction and invariant audit](docs/RELIABILITY.md) covers migrations 0001–0007. During shutdown, the API lets active responses finish, then sweeps connections that became idle during the drain. Each process closes its own database pool. Transaction rollback and the durable request determine what a replacement worker can claim.
 
+## Implemented in Phase 6A
+
+The tracking gateway batches authorized order reads through the ordinary pool. Each read uses one PostgreSQL snapshot for order history, customer ownership, assignment and current location. Transactional triggers issue identifier-only `NOTIFY` wake-ups. The API's dedicated listener reconnects and refreshes active orders. Periodic reconciliation also recovers missed wakes and revalidates access. SSE cursors recover lifecycle history across processes and latest state recovers assignment and GPS. The [tracking design](docs/TRACKING.md) specifies ordering, freshness, bounded output and shutdown.
+
 ## Planned system
 
 ```mermaid
@@ -109,7 +113,7 @@ The API and worker have separate entry points and share domain modules. Both can
 
 ### Tracking
 
-SSE connections authorize access to a single order and start with a snapshot. Publish movement, status and ETA changes from committed data. Consider an order event cursor for replay and PostgreSQL notifications as a wake-up signal. A heartbeat and disconnect cleanup bound idle work. Detect cursor gaps and resnapshot when replay is unavailable. Define ETA source and freshness before publishing ETA values.
+Phase 6B will add dynamic ETA to the tracking contract. Its calculation and freshness policy can extend the authorized snapshot and live change stream independently of lifecycle sequence and GPS revision.
 
 ### Support
 

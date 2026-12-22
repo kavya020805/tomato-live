@@ -17,6 +17,7 @@
     "reuse:bench": "node apps/api/scripts/reuse-bench.ts",
     "reliability": "node apps/api/scripts/reliability.ts",
     "location:bench": "node apps/api/scripts/location-bench.ts",
+    "tracking:bench": "node apps/api/scripts/tracking-bench.ts",
     "payment:simulate": "node --env-file-if-exists=.env apps/api/scripts/payment.ts",
     "seed:demo": "node --env-file-if-exists=.env apps/api/src/identity/seed-demo.ts",
     "lint": "eslint .",

@@ -2,6 +2,8 @@
 
 Local review of `178db65` and migrations 0001–0007 on 22 December 2026. The only production change is HTTP shutdown. No route, schema, pool, timeout or dispatch policy changed.
 
+Phase 6A adds one separate listener session per active tracking API. Its gateway allows one in-flight state query per API through the existing pool. The benchmark samples active and total sessions during sustained movement. See [tracking recovery and measured resource use](TRACKING.md).
+
 ## Reproduce
 
 Use Node 24.24.0, pnpm 10.34.10 and local Docker with Linux containers. Run separately to limit resource contention.

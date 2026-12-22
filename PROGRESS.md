@@ -1,5 +1,12 @@
 # Project progress
 
+## Phase 6A complete locally · 22 December 2026 IST
+
+- [Authenticated tracking](docs/TRACKING.md) serves `GET /api/orders/:id/track` with durable lifecycle replay and current payment, assignment and permitted GPS. Migration `0008_tracking` adds transactional wake-up triggers. Each API shares one listener session and at most one batched tracking query through its existing pool. Dynamic ETA remains open for Phase 6B.
+- On Node 24.24.0 and pnpm 10.34.10, `pnpm check` including the production build passed with **131 unit tests**. `pnpm test:integration` passed **181 real PostgreSQL/PostGIS tests**, with no skips. Fresh install, upgrade with an accepted assignment, migration rerun, cross-pool delivery, transaction rollback, stale and revived GPS, capacity-two privacy, authentication expiry and revocation, listener termination, in-flight cancellation and write backpressure passed. Initial checks caught an incorrectly escaped cursor pattern, an outdated config expectation and test fixtures that used the wrong JWT expiry option and included unrelated GPS response fields. These were corrected before the passing runs.
+- Both Compose files validated. The production-image workflow ran checkout through delivery with two APIs and a standalone worker. It passed fail-closed tracking during a PostgreSQL restart, persisted-state and live delivery recovery, and SIGTERM exit 0 in 616 ms with an open stream. API restart recovered the order using its saved cursor.
+- The [100- and 300-stream runs](docs/TRACKING.md#measurements-on-22-december-2026-ist) delivered every expected location and lifecycle frame over 60 seconds each, with zero unexpected disconnects. The first 300-stream attempt lost the metrics connection after database restart. The harness now refreshes the mapped port before verification continues. Dependency audit found no known vulnerabilities and staged and outgoing changes were scanned with redacted Gitleaks output. Hosted verification runs on [push to main](https://github.com/kavya020805/tomato-live/actions/workflows/ci.yml).
+
 ## Phase 5C · 22 December 2026 IST
 
 - [Independent reliability audit](docs/RELIABILITY.md) of `178db65`. A real keep-alive response completed during shutdown but the process remained alive after 60 seconds. A focused socket test failed before the fix and passed after draining newly idle connections. No business route, schema, timeout or pool change.

@@ -1,6 +1,6 @@
 # Tomato Live
 
-Tomato Live is an order dispatch and live delivery tracking backend for a single city. The Fastify API provides health probes, Swagger, account login, protected identity reads, evaluator provisioning, signed payments and an authenticated order lifecycle backed by PostgreSQL and PostGIS. See the [architecture](ARCHITECTURE.md) and [assessment requirements](docs/REQUIREMENTS.md).
+Tomato Live is an order dispatch and live delivery tracking backend for a single city. The Fastify API provides health probes, Swagger, account login, protected identity reads, evaluator provisioning, signed payments, an authenticated order lifecycle and customer SSE tracking backed by PostgreSQL and PostGIS. See the [architecture](ARCHITECTURE.md) and [assessment requirements](docs/REQUIREMENTS.md).
 
 ## Local setup
 
@@ -43,6 +43,10 @@ Compose uses `127.0.0.1:5433` for database access and persists data in the `post
 | `PAYMENT_WEBHOOK_SECRET`             | Required nonblank UTF-8 string for the API and simulator. Use the provider's exact value only in its intended environment. |
 | `PAYMENT_WEBHOOK_TOLERANCE_SECONDS`  | Nonnegative safe integer. Defaults to 300 seconds in either direction, inclusive.                                          |
 | `PAYMENT_API_URL`                    | Simulator only. Defaults to `http://127.0.0.1:3000`.                                                                       |
+| `TRACKING_DATABASE_URL`              | Optional direct PostgreSQL URL for `LISTEN`. Defaults to `DATABASE_URL`.                                                   |
+| `TRACKING_HEARTBEAT_SECONDS`         | Tracking heartbeat from 5 to 60 seconds. Defaults to 15.                                                                   |
+| `TRACKING_MAX_STREAMS`               | Per-process tracking limit from 1 to 2000. Defaults to 512.                                                                |
+| `TRACKING_MAX_STREAMS_PER_ACTOR`     | Per-actor tracking limit per process from 1 to 20. Defaults to 4.                                                          |
 | `ENABLE_EVAL_ENDPOINTS`              | Exact `true` registers unauthenticated evaluation provisioning. Defaults to `false`.                                       |
 | `POSTGRES_USER`, `POSTGRES_DB`       | Compose database initialization. Both default to `tomato_live`                                                             |
 | `POSTGRES_PASSWORD`, `POSTGRES_PORT` | Compose password and published port. Password required, port defaults to `5433`                                            |
@@ -89,23 +93,24 @@ docker run --rm --network tomato-live_default --env DATABASE_URL --env JWT_SECRE
 
 ### Current endpoints
 
-| Route                                         | Behavior                                                                                         |
-| --------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| `GET /health`                                 | `200` with `{ "status": "ok" }` as long as the process can serve requests                        |
-| `GET /ready`                                  | `200` with `{ "status": "ready" }` when PostgreSQL and PostGIS respond, or `503`                 |
-| `GET /docs`                                   | Swagger UI                                                                                       |
-| `GET /docs/json`                              | OpenAPI JSON                                                                                     |
-| `POST /api/auth/login`                        | `200` with an access token and safe actor data for a seeded account                              |
-| `GET /api/auth/me`                            | `200` with the bearer token holder's identity                                                    |
-| `GET /api/actors/:id`                         | `200` for the actor or an admin, subject to resource availability                                |
-| `POST /api/eval/actors`                       | `200` with actor IDs and tokens when enabled, otherwise `404`                                    |
-| `GET /api/riders/:id/offers`                  | Own pending offers before their 30-second deadline.                                              |
-| `POST /api/riders/:id/offers/:offerId/accept` | Accept your offer before expiry or acknowledge an active assignment.                             |
-| `POST /api/riders/:id/location`               | Active rider's own GPS ping. Returns 200 or 409 for stale observations.                          |
-| `POST /api/orders`                            | Customer checkout with `Idempotency-Key`. `201` for creation and `200` for an equivalent replay. |
-| `GET /api/orders/:id`                         | `200` with current state for the owning customer, owning restaurant, assigned rider or admin.    |
-| `POST /api/payments/webhook`                  | Authenticates X-Signature over the original bytes. One settlement per event and per order.       |
-| `POST /api/orders/:id/status`                 | `200` after a permitted transition. `409` for a state conflict.                                  |
+| Route                                         | Behavior                                                                                             |
+| --------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `GET /health`                                 | `200` with `{ "status": "ok" }` as long as the process can serve requests                            |
+| `GET /ready`                                  | `200` with `{ "status": "ready" }` when PostgreSQL and PostGIS respond, or `503`                     |
+| `GET /docs`                                   | Swagger UI                                                                                           |
+| `GET /docs/json`                              | OpenAPI JSON                                                                                         |
+| `POST /api/auth/login`                        | `200` with an access token and safe actor data for a seeded account                                  |
+| `GET /api/auth/me`                            | `200` with the bearer token holder's identity                                                        |
+| `GET /api/actors/:id`                         | `200` for the actor or an admin, subject to resource availability                                    |
+| `POST /api/eval/actors`                       | `200` with actor IDs and tokens when enabled, otherwise `404`                                        |
+| `GET /api/riders/:id/offers`                  | Own pending offers before their 30-second deadline.                                                  |
+| `POST /api/riders/:id/offers/:offerId/accept` | Accept your offer before expiry or acknowledge an active assignment.                                 |
+| `POST /api/riders/:id/location`               | Active rider's own GPS ping. Returns 200 or 409 for stale observations.                              |
+| `POST /api/orders`                            | Customer checkout with `Idempotency-Key`. `201` for creation and `200` for an equivalent replay.     |
+| `GET /api/orders/:id`                         | `200` with current state for the owning customer, owning restaurant, assigned rider or admin.        |
+| `GET /api/orders/:id/track`                   | [Authenticated SSE](docs/TRACKING.md) for the owning customer with lifecycle replay and current GPS. |
+| `POST /api/payments/webhook`                  | Authenticates X-Signature over the original bytes. One settlement per event and per order.           |
+| `POST /api/orders/:id/status`                 | `200` after a permitted transition. `409` for a state conflict.                                      |
 
 The local Swagger UI is available at [localhost:3000/docs](http://localhost:3000/docs). App errors include `error.code`, `error.message` and `error.request_id`. Responses expose that same server-generated ID in `X-Request-ID`.
 
@@ -135,7 +140,7 @@ To exercise the whole flow in isolation, run `docker build -t tomato-live-api:sm
 | M2 order state and idempotency                                         | Phase 5B. Authorized through delivery and cancellation.         |
 | M3 geospatial rider availability                                       | Phase 4. GPS ingestion, freshness and indexed candidate search. |
 | M4 durable dispatch and offers                                         | Phase 5B. Reservations, rotation, acceptance and release.       |
-| M5 authenticated SSE tracking                                          | Planned                                                         |
+| M5 authenticated SSE tracking                                          | Phase 6A streams live tracking. Dynamic ETA remains Phase 6B.   |
 | M6 signed payment webhooks                                             | Phase 3. Signed settlement, replay rejection and refund review. |
 | M7 grounded AI support                                                 | Planned                                                         |
 | G1 dispatch race tests and G2 simulator                                | G1 tested through delivery and slot reuse. G2 remains planned.  |

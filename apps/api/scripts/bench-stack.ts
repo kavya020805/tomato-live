@@ -14,7 +14,7 @@ mkdirSync('.tools', { recursive: true });
 mkdirSync(directory);
 let networkCreated = false;
 const password = randomBytes(24).toString('hex');
-const postgres = name + '-db';
+export const postgres = name + '-db';
 const image = 'tomato-live-api:smoke';
 export const apis = [name + '-a', name + '-b'];
 export const urls: string[] = [];
@@ -51,6 +51,10 @@ export function port(container: string, internal: string) {
   if (!/^127\.0\.0\.1:\d+$/.test(value))
     throw new Error('Expected loopback mapping');
   return value;
+}
+
+export function connectDatabase() {
+  return openDatabase(database(port(postgres, '5432')), createLogger('silent'));
 }
 export async function start(embedded = true) {
   const endpoint = docker(
@@ -119,7 +123,7 @@ export async function start(embedded = true) {
     await until(async () => (await fetch(url + '/ready')).ok);
     urls.push(url);
   }
-  return openDatabase(database(port(postgres, '5432')), createLogger('silent'));
+  return connectDatabase();
 }
 
 export type Db = Awaited<ReturnType<typeof start>>;

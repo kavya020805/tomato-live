@@ -4,6 +4,19 @@ Start the database, run the migration and start the API using the [README comman
 
 Seed demo accounts and log in as a customer. Call `/api/auth/me` and read the same UUID on `/api/actors/:id`. Try the same read for a rider, then repeat with an admin token to demonstrate the route's explicit admin grant. Enable the evaluator in an isolated environment, run the 410-actor example and use one returned token to call `/api/auth/me`. [PowerShell examples](../README.md#test-logins).
 
+## Phase 6A tracking questions
+
+1. **Why SSE for tracking?** The customer reads changes in one direction. SSE provides browser-readable framing, heartbeats and cursor IDs over the existing HTTP service.
+2. **Why use PostgreSQL notifications?** A write can land on another API or the worker. The database sends a wake only after commit, and every listening API reads from the same authority.
+3. **Why reread PostgreSQL?** Notifications can disappear during listener downtime. History persists lifecycle transitions, while each latest GPS row is sufficient to restore the current marker.
+4. **What does reconnect replay?** The cursor identifies the last lifecycle sequence and the frame type. A valid order cursor replays later lifecycle transitions, then a snapshot restores current payment, assignment and permitted location.
+5. **How is exact location scoped?** The same MVCC snapshot checks the owning active customer and joins coordinates through one accepted offer on a paid READY or PICKED_UP order. Delivery and cancellation remove position access in that read.
+6. **How does it scale without exhausting the pool?** One listener per tracking process and a single bounded batch query share work across local streams. Active client sockets hold no pool connections.
+7. **What happens to a slow customer?** The first write reporting backpressure closes the stream. The client resumes from its last complete frame and can recover lifecycle events without an unbounded buffer.
+8. **How does the listener recover?** It reconnects with bounded jitter, registers `LISTEN`, then refreshes all subscriptions. A periodic reconciliation also covers silent gaps.
+9. **Why does shutdown need explicit SSE cleanup?** An SSE request remains an active HTTP response even when it sends nothing for seconds. The API closes tracking streams before draining ordinary responses and the pool.
+10. **Where will dynamic ETA go?** The snapshot already has a nullable ETA field. An ETA change can be a separate patch backed by its own calculation and freshness policy.
+
 ## Phase 5C reliability questions
 
 1. **What can a green API test miss?** Sequential calls never force two workers to see the same last slot. Hold a profile lock, observe the waiters, then count durable winners and due losers.

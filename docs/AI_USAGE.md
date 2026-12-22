@@ -1,5 +1,9 @@
 # AI usage log
 
+## 22 December 2026 — Phase 6A
+
+Codex traced identity, order and assignment mutations, added transactional wake-ups and the authorized SSE gateway, and exercised snapshot races, privacy and recovery over real HTTP and PostgreSQL. The opt-in production-image benchmark records first snapshot and movement latency, lifecycle delivery and resource samples. [Design, reproduction and measurements](TRACKING.md).
+
 ## 22 December 2026 — Phase 5C
 
 Codex traced the transaction paths and schema, tested independent pools and production containers, and reproduced delayed HTTP shutdown with an active keep-alive request. It added a drain regression and fix, corrected reuse classifications and wrote the seeded workload, fault checks and read-only reconciliation. A diagnostic run identified pool acquisition failures with seven concurrent integration files. The default now runs two files together with unchanged races and timeouts. Review the [local evidence and limits](RELIABILITY.md) before using these results in the walkthrough.
