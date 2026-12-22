@@ -155,7 +155,7 @@ async function run() {
     header: string,
     expected: number,
   ) {
-    const response = await fetch(webhook, {
+    const response = await fetch(base + '/api/payments/webhook', {
       method: 'POST',
       headers: {
         'content-type': 'application/json; charset=UTF-8',
@@ -300,8 +300,155 @@ async function run() {
     (await offers(0)).length === 0 && (await offers(1))[0]?.order_id === id,
     'Recovered rotation',
   );
+  // A separate service area isolates the delivery cases from the rotation fixture.
+  const near = { lat: 19.07, lng: 72.88 };
+  const fleet = await (
+    await post('/api/eval/actors', {
+      customers: 1,
+      restaurants: 1,
+      riders: 1,
+      rider_capacity: 2,
+      near,
+    })
+  ).json();
+  const rider = fleet.riders[0],
+    store = fleet.restaurants[0];
+  const buyer = { authorization: 'Bearer ' + fleet.customers[0].token };
+  const courier = { authorization: 'Bearer ' + rider.token };
+  const riderPath = '/api/riders/' + rider.id;
+  const location = () => post(riderPath + '/location', near, courier);
+  const list = async () =>
+    (
+      await (
+        await fetch(base + riderPath + '/offers', { headers: courier })
+      ).json()
+    ).offers as { offer_id: string; order_id: string }[];
+  const audit = (query: string) =>
+    docker('exec', db, 'psql', '-U', 'postgres', '-Atc', query);
+  const capacity = () =>
+    audit(`SELECT count(*) FILTER(WHERE d.state='ACCEPTED'),count(d.slot_limit),count(*) FILTER(WHERE d.state='COMPLETED')
+    FROM dispatch_offers d JOIN orders o ON o.id=d.order_id WHERE o.total=12345`);
+  const deliver = async (order: string) => {
+    for (const target of ['PICKED_UP', 'DELIVERED']) {
+      const result = await post(
+        '/api/orders/' + order + '/status',
+        { status: target },
+        courier,
+      );
+      check(result.ok && (await result.json()).status === target, target);
+    }
+    const final = await (
+      await fetch(base + '/api/orders/' + order, { headers: buyer })
+    ).json();
+    check(
+      final.status === 'DELIVERED' &&
+        final.payment_status === 'SUCCEEDED' &&
+        !final.rider_id,
+      'Delivered read',
+    );
+  };
+  const signatures: string[] = [];
+  async function reserve() {
+    const key = randomUUID();
+    const create = () =>
+      post(
+        '/api/orders',
+        { restaurant_id: store.id, total: 12345 },
+        { ...buyer, 'idempotency-key': key },
+      );
+    const initial = await (await create()).json();
+    const order = initial.id;
+    const url = '/api/orders/' + order;
+    const move = (status: string) =>
+      post(
+        url + '/status',
+        { status },
+        { authorization: 'Bearer ' + store.token },
+      );
+    check((await move('ACCEPTED')).status === 409, 'Unpaid order');
+    const payment = Buffer.from(
+      JSON.stringify({
+        id: randomUUID(),
+        type: 'payment.succeeded',
+        data: { order_id: order, amount: 12345 },
+      }),
+    );
+    const signed = sign(payment);
+    signatures.push(signed);
+    await send(payment, signed, 200);
+    for (const target of ['ACCEPTED', 'READY'])
+      check((await move(target)).ok, target);
+    await ready(async () =>
+      (await list()).some((item) => item.order_id === order),
+    );
+    const offer = (await list()).find((item) => item.order_id === order)!;
+    const accept = () =>
+      fetch(base + riderPath + '/offers/' + offer.offer_id + '/accept', {
+        method: 'POST',
+        headers: courier,
+      });
+    const result = await accept();
+    check(
+      result.ok && (await result.json()).order_id === order,
+      'Offer acceptance',
+    );
+    check((await list()).length === 0, 'Pending list after acceptance');
+    for (const headers of [buyer, courier]) {
+      const record = await (await fetch(base + url, { headers })).json();
+      check(
+        record.status === 'READY' && record.rider_id === rider.id,
+        'Assigned read',
+      );
+    }
+    check(
+      JSON.stringify(await (await create()).json()) === JSON.stringify(initial),
+      'Creation replay',
+    );
+    return { order, accept };
+  }
+  check((await location()).ok, 'Delivery ping');
+  const first = await reserve();
+  docker('restart', api);
+  base = 'http://' + docker('port', api, '3000/tcp');
+  await ready(async () => (await fetch(base + '/ready')).ok);
+  await ready(
+    async () =>
+      audit(
+        "SELECT count(*) FROM dispatch_offers WHERE state='ACCEPTED' AND expires_at<=clock_timestamp()",
+      ) === '1',
+  );
+  check(
+    (await first.accept()).ok && capacity() === '1|1|0',
+    'Restart and deadline',
+  );
+  await deliver(first.order);
+  check(capacity() === '0|0|1', 'First release');
+  check(
+    audit(
+      "SELECT string_agg(e.status,',' ORDER BY e.sequence) FROM order_events e JOIN orders o ON o.id=e.order_id WHERE o.total=12345",
+    ) === 'PLACED,ACCEPTED,READY,PICKED_UP,DELIVERED',
+    'History',
+  );
+  check((await location()).ok, 'Fresh ping');
+  const left = await reserve(),
+    right = await reserve();
+  check(capacity() === '2|2|1', 'Two assignments');
+  await deliver(left.order);
+  check(
+    capacity() === '1|1|2' && (await right.accept()).ok,
+    'Independent release',
+  );
+  const reused = await reserve();
+  check(capacity() === '2|2|2', 'Refilled slot');
+  await deliver(right.order);
+  await deliver(reused.order);
+  check(capacity() === '0|0|4', 'All delivery slots released');
   const logs = docker('logs', api) + docker('logs', worker);
   for (const value of [
+    ...signatures,
+    rider.token,
+    store.token,
+    fleet.customers[0].token,
     password,
     env.JWT_SECRET,
     env.PAYMENT_WEBHOOK_SECRET,
@@ -317,7 +464,7 @@ async function run() {
   ])
     check(!logs.includes(value), 'Sensitive log entry');
   process.stdout.write(
-    'Container payment flow, replay, handoff, dispatch, expiry, outage recovery, logs and CLI passed.\n',
+    'Container payment flow, replay, handoff, dispatch, expiry, outage recovery, assignment restart, delivery, capacity reuse, logs and CLI passed.\n',
   );
 }
 
