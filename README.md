@@ -67,6 +67,12 @@ Use `pnpm` directly when the pinned version is active, or prefix it with `corepa
 | `pnpm test:integration` | Run the real PostgreSQL and PostGIS Testcontainers suite |
 | `pnpm check`            | Run format, lint, type, unit and build checks            |
 
+### Dispatch
+
+Run `pnpm db:migrate`, then `pnpm dev` and `pnpm worker` in separate terminals. To run both in the API process set `DISPATCH_WORKER_ENABLED=true` and start only the API. Production Compose enables this by default. A paid READY transition queues matching. Send a fresh rider ping near the pickup and poll the [offers route](docs/API_CONTRACT.md#rider-offers).
+
+Build `docker build -t tomato-live-api:smoke .` before `pnpm payment:smoke` (signed checkout through real expiry) or `pnpm dispatch:bench` (isolated two-process burst). See [dispatch design and measurements](docs/DISPATCH.md).
+
 ### API container
 
 For a managed container or VPS with persistent PostgreSQL, see the [deployment runbook](docs/DEPLOYMENT.md).
@@ -91,6 +97,7 @@ docker run --rm --network tomato-live_default --env DATABASE_URL --env JWT_SECRE
 | `GET /api/auth/me`              | `200` with the bearer token holder's identity                                                    |
 | `GET /api/actors/:id`           | `200` for the actor or an admin, subject to resource availability                                |
 | `POST /api/eval/actors`         | `200` with actor IDs and tokens when enabled, otherwise `404`                                    |
+| `GET /api/riders/:id/offers`    | Own pending offers before their 30-second deadline.                                              |
 | `POST /api/riders/:id/location` | Active rider's own GPS ping. Returns 200 or 409 for stale observations.                          |
 | `POST /api/orders`              | Customer checkout with `Idempotency-Key`. `201` for creation and `200` for an equivalent replay. |
 | `GET /api/orders/:id`           | `200` with current state for the owning customer, owning restaurant or admin.                    |
@@ -117,19 +124,19 @@ To exercise the whole flow in isolation, run `docker build -t tomato-live-api:sm
 
 ## Completion matrix
 
-| Area                                                                   | Status                                                             |
-| ---------------------------------------------------------------------- | ------------------------------------------------------------------ |
-| Workspace, API probes, OpenAPI, PostGIS, migrations, containers and CI | Phase 0                                                            |
-| M1 authentication, role/ownership guards and identity route validation | Phase 1. Phase 2 applies these controls to orders.                 |
-| Evaluation actor provisioning                                          | Phase 1                                                            |
-| M2 order state and idempotency                                         | Phase 2. Pickup and delivery await verified assignments.           |
-| M3 geospatial rider availability                                       | Phase 4. GPS ingestion, freshness and indexed candidate search.    |
-| M4 durable dispatch and offers                                         | Phase 2 persists the READY handoff. Worker and offers are planned. |
-| M5 authenticated SSE tracking                                          | Planned                                                            |
-| M6 signed payment webhooks                                             | Phase 3. Signed settlement, replay rejection and refund review.    |
-| M7 grounded AI support                                                 | Planned                                                            |
-| G1 dispatch race tests and G2 simulator                                | Planned                                                            |
-| Bonuses, operations dashboard and actor workflows                      | Planned                                                            |
+| Area                                                                   | Status                                                          |
+| ---------------------------------------------------------------------- | --------------------------------------------------------------- |
+| Workspace, API probes, OpenAPI, PostGIS, migrations, containers and CI | Phase 0                                                         |
+| M1 authentication, role/ownership guards and identity route validation | Phase 1. Phase 2 applies these controls to orders.              |
+| Evaluation actor provisioning                                          | Phase 1                                                         |
+| M2 order state and idempotency                                         | Phase 2. Pickup and delivery await verified assignments.        |
+| M3 geospatial rider availability                                       | Phase 4. GPS ingestion, freshness and indexed candidate search. |
+| M4 durable dispatch and offers                                         | Phase 5A. Reservations and rotation. Acceptance pending.        |
+| M5 authenticated SSE tracking                                          | Planned                                                         |
+| M6 signed payment webhooks                                             | Phase 3. Signed settlement, replay rejection and refund review. |
+| M7 grounded AI support                                                 | Planned                                                         |
+| G1 dispatch race tests and G2 simulator                                | G1 tested through offers. G2 remains planned.                   |
+| Bonuses, operations dashboard and actor workflows                      | Planned                                                         |
 
 ### Test logins
 

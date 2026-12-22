@@ -81,10 +81,18 @@ Treat these as sizing estimates. Watch memory, CPU throttling, disk growth, pool
 
 Run the standard migration command before routing pings to the new image. Migration `0005_rider_locations` starts empty. Rolling back the API can leave the additive table intact. Keep database clocks synchronized. Limit access to the current coordinates, including backups. An offline point remains stored until replaced or the profile is deleted. Avoid request-body logging in proxies.
 
-The [local HTTP and PostGIS measurements](GEOSPATIAL.md) retain the existing pool of ten per process and timeout budget. Include each API replica and future worker in connection budgeting. Track statement timeouts, WAL rate and vacuum progress under sustained movement.
+The [local HTTP and PostGIS measurements](GEOSPATIAL.md) retain the existing pool of ten per process and timeout budget. Include each API replica and standalone worker in connection budgeting. Track statement timeouts, WAL rate and vacuum progress under sustained movement.
 
-## Future worker, SSE and frontend
+## Phase 5A dispatch operations
 
-- Keep dispatch workers continuously running with their own entry point and lifecycle. Store claims, leases and state in PostgreSQL so multiple workers cannot duplicate dispatch and crashed claims can recover. Shutdown must stop new claims and give in-flight work a bounded grace period or let the lease recover. Reserve database connections and storage for workers, event history and retained evaluation fixtures.
+Apply `0006_dispatch` before enabling workers. Drain older API versions before starting dispatch so every READY cancellation knows how to release a slot. Production Compose defaults `DISPATCH_WORKER_ENABLED` to true. Local API startup defaults to false. Verify the start log, due queue age and pending offers separately from API probes. Monitor transaction failures, lock waits and overdue reservations.
+
+- `DISPATCH_WORKER_CONCURRENCY` is 1–4 per process, default 2. In combined mode at least six of ten pool connections remain available to the API when workers are busy.
+- `DISPATCH_POLL_INTERVAL_MS` is 50–5000, default 250. `DISPATCH_RADIUS_METERS` is 1–50000, default 3000. Freshness and lifetime stay at 60 and 30 seconds.
+- For independent operation disable embedded polling and run `node apps/api/dist/worker.js` from the same image with `DATABASE_URL` and the tuning values. This entry point always runs dispatch and needs no signing secrets. Allow for its own ten-connection pool.
+- SIGTERM interrupts idle waits, drains active transactions and closes the pool. Abrupt exit leaves committed requests recoverable. During rollback retain a cancellation-aware API while reservations exist. Stop workers and drain or reconcile outstanding offers before returning to Phase 4.
+
+## Future SSE and frontend
+
 - SSE should share a fan-out mechanism instead of holding one PostgreSQL connection per customer. Disable proxy buffering on the SSE route, align gateway and proxy idle limits with heartbeats, and clean up listeners on disconnect or shutdown. Use same-origin secure cookie authentication or a client that can attach an authorization header. Keep JWTs out of query strings. Define reconnect and replay behavior across replicas.
 - Serve the compiled React assets on the same origin where practical. Reserve API, probe, docs and SSE paths ahead of SPA fallback. Cache fingerprinted assets and revalidate the HTML entry point.

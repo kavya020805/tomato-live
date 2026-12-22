@@ -17,6 +17,21 @@ Seed demo accounts and log in as a customer. Call `/api/auth/me` and read the sa
 9. **How do admins get accounts?** An operator supplies separate local secrets to an explicit seed command. The public API only authenticates existing accounts. Evaluator input supports only customer, restaurant and rider counts.
 10. **How do order routes enforce ownership?** The order policies compare the verified principal to the stored customer or restaurant ID. Admin read and cancellation are explicit grants. Rider access requires verified assignment evidence.
 
+## Phase 5A interview questions
+
+Follow the [transaction sequence and lock table](DISPATCH.md) while explaining the following.
+
+1. **Why can two workers safely poll?** Each locks one order with SKIP LOCKED. Rechecking the request catches a schedule changed since the scan.
+2. **What enforces capacity?** A slot is an integer from one to the rider's current capacity. A foreign key ties the upper bound to the profile. Two live rows cannot share the same rider and slot.
+3. **Why is discovery advisory?** Movement, deactivation and competing reservations can happen during ranking. After waiting, the worker checks again using a new database snapshot.
+4. **Why reserve before acceptance?** Otherwise many orders could promise the same final slot. Acceptance will keep the live key while changing state.
+5. **What stops a delayed worker?** The order must still be paid and READY at its recorded version and the request must still be due. The worker holds both locks through commit.
+6. **When does expiry free capacity?** Reads stop at the deadline. Cleanup clears the live slot and retains the historical offer. A delayed cleanup can hold capacity longer.
+7. **What if the process dies?** Uncommitted changes roll back. A committed offer already has a durable wake-up time.
+8. **What if everyone is full?** The order stays queued. Retries back off to eight seconds and include new arrivals.
+9. **Why does cancellation avoid deadlock?** Every writer locks order before request. Cancellation only releases capacity and never waits on a second rider.
+10. **Why PostgreSQL?** The READY event and job commit together. Transactional claims remove a separate broker acknowledgement and recovery protocol at this scale.
+
 ## Phase 4 interview questions
 
 1. **Why one point?** Dispatch needs the latest accepted position. Over a minute 100 active riders can send 1,200 pings, yet there are only 100 live rows. Old MVCC versions still need vacuum.
@@ -26,7 +41,7 @@ Seed demo accounts and log in as a customer. Call `/api/auth/me` and read the sa
 5. **What does GiST save?** The bounding box check in `ST_DWithin` narrows the points to inspect. Exact geography checks then reject false positives in metres.
 6. **Why is longitude first?** PostGIS constructs a point as X, Y. Longitude is the east-west axis. Reversing Ahmedabad's coordinates can produce a legal point far from the pickup.
 7. **What about late GPS fixes?** A timestamp must be in the allowed window and strictly newer than the saved observation or its receipt fallback. Replays return 409. Untimed pings can only be ordered by database arrival.
-8. **Can two workers pick the same rider?** Both can discover that rider. Reservation must later serialize capacity checks and account for active offers and assignments before committing.
+8. **Can two workers pick the same rider?** Both can discover that rider. Reservations serialize capacity checks and account for occupied slots before committing.
 9. **What did EXPLAIN reveal?** The broad search underestimated matches and repeatedly scanned identity tables. Keyed lookups removed that cost on the larger fixtures. Compare the [measured plans](GEOSPATIAL.md) with the 300 m case.
 10. **How would the fleet scale?** At five-second intervals 10,000 active riders would generate 2,000 writes/s. That is arithmetic only. Measure sustained WAL, dead tuples, vacuum, pool waits and search latency under load before committing to that size.
 
@@ -69,7 +84,5 @@ Create an order through Swagger or with the [API examples](API_CONTRACT.md#imple
 **Why migrate when the PostGIS image already initializes the extension?** The container initialization prepares first-run development data. The migration records the application prerequisite on every target database and is safe to apply when the extension already exists. The integration test creates a fresh database from `template0` to verify that the migration actually installs it.
 
 **What connects an HTTP error to a log line?** Fastify generates a UUID for each request and includes it in the request logger, response header and error envelope. The log serializers record method, status and short error codes while excluding raw credentials, body data and exception messages.
-
-**What will enforce dispatch correctness later?** Order readiness and handoff insertion already commit together. Future queue claims coordinate workers, while business locks and database constraints guard reservations, assignments and capacity. Offer acceptance will read database time after locking the relevant state.
 
 **How do the remaining features fit?** [Architecture](../ARCHITECTURE.md#planned-system) describes authorized order and payment state, location lookup, the worker, SSE replay and grounded AI support. The [API contract](API_CONTRACT.md) lists decisions that need evaluator confirmation before implementation.

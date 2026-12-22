@@ -40,7 +40,7 @@ Creation reserves `(customer_id, idempotency_key)` with a targeted `INSERT … O
 
 Status writes lock the order first and evaluate one transition policy against the row returned under lock. That row supplies ownership, lifecycle and payment state. The update and next numbered event commit together. For READY, the same transaction adds one dispatch request referencing that READY event. Paid cancellation records actor, previous state, time and reason in history, keeps payment evidence and marks refund review outstanding.
 
-The future worker can discover committed pending requests after downtime. It must lock the order before related rows, then recheck both READY status and handoff eligibility under lock before assigning. Cancellation invalidates a READY handoff in the same transaction and will release reservations or assignments there once those tables exist. Rider routes fail closed until a trusted assignment lookup can supply evidence.
+READY cancellation invalidates the request and releases any reservation atomically. Rider order access remains closed until verified assignment.
 
 ## Implemented in Phase 3
 
@@ -60,9 +60,13 @@ Authentication checks the current active actor before the owner-only write. Post
 
 The shared online predicate joins active RIDER accounts to receipts newer than statement start minus 60 seconds. It survives restarts without a sweeper. A shift flag can later be an additional eligibility condition, independent of GPS freshness. The internal search accepts the shared database or a transaction, a WGS 84 pickup, a positive radius up to 50,000 metres and a limit from 1 to 100. [ST_DWithin](https://postgis.net/docs/ST_DWithin.html) can use the GiST bounding boxes before exact filtering. [ST_Distance](https://postgis.net/docs/ST_Distance.html) ranks eligible points on the spheroid, then UUID breaks ties. A shortlist from the [geography KNN operator](https://postgis.net/docs/geometry_distance_knn.html) could drop the true winner because it orders on a sphere.
 
-Search takes no row locks and returns configured capacity. Future dispatch must lock reservation state and recheck active status, freshness, outstanding offers and assignments before committing capacity. Keep route computation outside those locks. No worker or tracking stream consumes the results yet.
+Search takes no row locks and returns configured capacity. Dispatch adds eligibility checks before the limit.
 
 Changing the indexed point creates heap versions and index entries, prevents HOT updates for movement and generates WAL. An index on receipt would also change every ping. [Measured plans](docs/GEOSPATIAL.md) inform that trade-off. Monitor dead tuples, autovacuum lag, WAL volume, index growth, pool waits and tail latency. Long transactions can hold back cleanup. Tune per-table vacuum thresholds if cleanup falls behind. A five-second cadence implies fleet size divided by five writes per second before retries. Rebenchmark sustained movement and realistic search density before increasing capacity or introducing partitioning.
+
+## Implemented in Phase 5A
+
+Migration `0006_dispatch` extends READY requests with scheduling and adds offer history. The [dispatch decision and sequence diagram](docs/DISPATCH.md) explain order-first queue claims, database-enforced slots, time checks and recovery. A pending offer consumes capacity without changing payment or order state. The server owns the optional shared worker. The standalone entry point uses the same module.
 
 ## Planned system
 
@@ -85,7 +89,7 @@ flowchart LR
     Worker <-->|Queue claims and dispatch transactions| DB
 ```
 
-The API and worker will have separate entry points and share domain modules. Both can run in one deployable. Multiple instances or separate processes must enforce the same invariants through PostgreSQL. Intended modules are identity, orders, payments, rider location, dispatch, tracking and support. Add directories as modules are implemented.
+The API and worker have separate entry points and share domain modules. Both can run in one deployable. Multiple instances or separate processes must enforce the same invariants through PostgreSQL. Intended modules are identity, orders, payments, rider location, dispatch, tracking and support. Add directories as modules are implemented.
 
 ### Proposed data model
 
@@ -94,10 +98,6 @@ The API and worker will have separate entry points and share domain modules. Bot
 | Payments and webhook events  | Implemented. Orders own payment status. One accepted provider event per order records the amount.                                           |
 | Rider locations              | One latest-position row per rider, with coordinates and server-received time.                                                               |
 | Jobs, offers and assignments | Jobs link to orders. Offers reserve capacity for a rider and order until expiry or acceptance. Assignments record active and released work. |
-
-### Queue and concurrency
-
-The future worker owns matching and uses an indexed query for nearby riders. Consider `FOR UPDATE SKIP LOCKED` for concurrent claims while preserving the order-first lock convention. Recover interrupted work through database-backed claims with expiring leases and retry rules. Use a stable business lock order across offer creation, acceptance, expiration and capacity release. Lock the relevant order and rider state and use uniqueness constraints to prevent two active assignments for one order. Active assignments plus active reservations must stay within capacity. Evaluate offer expiry with a database timestamp obtained after acquiring the relevant locks. Releasing a reservation and enqueueing a replacement attempt must commit together.
 
 ### Tracking
 

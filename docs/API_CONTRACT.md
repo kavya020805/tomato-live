@@ -2,7 +2,7 @@
 
 ## Official routes
 
-The three order routes, signed payment webhook, rider location, evaluation provisioning and Swagger UI are implemented. Tracking, rider offers and support routes are planned. [Evaluator hook examples](REQUIREMENTS.md#evaluator-hooks) preserve the documented requests and responses.
+The three order routes, signed payment webhook, rider location and offer retrieval, evaluation provisioning and Swagger UI are implemented. Tracking, offer acceptance and support routes are planned. [Evaluator hook examples](REQUIREMENTS.md#evaluator-hooks) preserve the documented requests and responses.
 
 | Method | Path                                     | Official details                                                                                                                                                            |
 | ------ | ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -66,6 +66,25 @@ An accepted ping returns 200 with the authenticated rider's position and UTC dat
 - A client clock slightly ahead can temporarily block an untimestamped update until database time passes it. Without a timestamp even an identical payload is a new ping at a later receipt. Network delays or replays cannot be identified in that case.
 - Online at acceptance means active with a receipt strictly less than 60 seconds old. Later checks use database time. Exactly 60 seconds, no row or a disabled account means offline. The body shape beyond lat/lng, response and skew policy are local defaults pending evaluator confirmation.
 
+## Rider offers
+
+`GET /api/riders/:id/offers` requires the active rider's bearer token and matching UUID. No query parameters. Responses use `Cache-Control: no-store`. Missing, invalid or disabled credentials return 401. Another rider or role including ADMIN gets 403. Invalid UUIDs return 400 for authenticated riders. Errors use the standard request ID envelope.
+
+HTTP 200 returns only pending offers for still-valid, paid READY requests, sorted by creation time and offer UUID. Exactly at the database deadline the offer disappears even before cleanup. A lost GPS signal leaves an existing offer visible through the remaining window. The empty result is `{"offers":[]}`. Example with one offer
+
+```json
+{
+  "offers": [
+    {
+      "offer_id": "9654da62-d6da-41b8-822a-badf4a16bf2f",
+      "order_id": "74abe624-d214-4de2-92b4-a0f005754203"
+    }
+  ]
+}
+```
+
+Acceptance is deferred to Phase 5B. Confirm the provisional 3 km radius, cooldown and offline behavior with the evaluator.
+
 ## Implemented order endpoints
 
 All three routes require an active actor's bearer token. Requests and responses use snake_case JSON. A successful order response is unwrapped and contains `id`, `status`, `total`, `restaurant_id`, `payment_status`, `currency`, `items`, `created_at`, `updated_at` and `refund_required`. IDs are UUIDs and timestamps are ISO 8601 UTC. Location snapshots and customer identity are kept in PostgreSQL.
@@ -100,7 +119,7 @@ All three routes require an active actor's bearer token. Requests and responses 
 | `READY → PICKED_UP → DELIVERED` | Active verified assignment for the authenticated rider. Assignment verification is pending, so the HTTP routes deny riders in Phase 2. |
 | `PLACED → CANCELLED`            | Owning customer, owning restaurant or admin.                                                                                           |
 | `ACCEPTED → CANCELLED`          | Owning restaurant or admin.                                                                                                            |
-| `READY → CANCELLED`             | Admin. The pending dispatch request is invalidated in the same transaction.                                                            |
+| `READY → CANCELLED`             | Admin. Invalidate the request and release any live offer atomically.                                                                   |
 
 An admin must supply a meaningful cancellation reason. Other eligible actors may omit it. Supplied reasons are trimmed, bounded to 240 characters and reject control characters. A paid cancellation leaves the payment status intact and sets `refund_required` to indicate a review obligation. Both `DELIVERED` and `CANCELLED` are terminal. Repeats, skips and backwards moves return `409 INVALID_ORDER_TRANSITION` or `409 ORDER_ALREADY_TERMINAL`. Restaurant transitions with pending or failed payment return `409 PAYMENT_REQUIRED`. Role mismatches return `403` and foreign order IDs use the read route's concealment policy.
 

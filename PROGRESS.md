@@ -1,5 +1,13 @@
 # Project progress
 
+## Phase 5A complete locally · 22 December 2026 IST
+
+- Migration `0006_dispatch` extends the READY queue with due times and persists historical offers. The worker locks the order first, reserves a bounded rider slot for 30 seconds and rotates after expiry. READY cancellation releases the reservation atomically. [Offer retrieval](docs/API_CONTRACT.md#rider-offers) is rider-only. Acceptance and assignment remain Phase 5B.
+- Node 24.24.0 and pnpm 10.34.10 passed `pnpm check` including production build and `pnpm test:integration`. **129 unit and 141 PostgreSQL/PostGIS integration tests passed** without skips or unhandled errors. Verified fresh migrations, populated Phase 4 upgrade and rerun, two pools, lock waits, forced rollback through commit, lost worker session, rider 101 past 100 full profiles, 100 orders sharing two slots and 300 orders sharing 200 slots. The evaluator fixture verified all 410 tokens.
+- An initial OpenAPI path assertion needed the new route. An overlapping image build and integration run saw one payment replay HTTP 500. Two subsequent standalone runs passed that case without changing timeouts. Terminating an active PostgreSQL session exposed a separate client error event. Added a lifetime client listener and reran the suite cleanly.
+- Production Docker build, both Compose validations, compiled migration and rerun, signed HTTP smoke, real 30-second expiry, API restart, standalone worker database outage and recovery, graceful exits and sensitive log checks passed. Dependency audit reported no known vulnerabilities. Staged Gitleaks scans passed and `.env` remains ignored.
+- [Final two-process burst](docs/DISPATCH.md#concurrent-burst-on-22-december-2026) filled 200 slots in 2.172 seconds and retained 100 queued orders. No duplicate offers, overbooking or unexpected errors. Hosted verification runs on [push to main](https://github.com/kavya020805/tomato-live/actions/workflows/ci.yml). No external deployment.
+
 ## Phase 4 complete locally · 21 December 2026 IST
 
 - M3 adds [authenticated rider pings](docs/API_CONTRACT.md#rider-location), atomic replacement of one geography point per rider, strict 60-second freshness and internal nearest-first search. Migration `0005_rider_locations` adds the profile foreign key, primary key and GiST. Dispatch, reservations, offers and tracking remain future work.

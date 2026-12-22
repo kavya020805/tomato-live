@@ -1,5 +1,9 @@
 # AI usage log
 
+## 22 December 2026 — Phase 5A
+
+Codex reviewed the READY and cancellation transactions, designed the bounded slot and due-time queue, implemented matching, workers and rider reads, and wrote the integration tests, Docker smoke, benchmark and [decision record](DISPATCH.md). A forced database disconnect exposed a second client error event. The pool now handles that event as well as the rejected query. Review the provisional radius, offline policy and rotation with the evaluator. Acceptance and assignment are deferred.
+
 ## 21 December 2026 — Phase 4
 
 Codex implemented rider location ingestion, timestamp ordering, freshness and spatial discovery, wrote integration tests and ran isolated Docker measurements. The initial broad plan timed out. Comparing isolated spatial calls with join loops led to keyed account and capacity lookups. Reviewed the [PostGIS distance semantics](../ARCHITECTURE.md#implemented-in-phase-4) and verified ordering with a case where spherical and spheroidal results differ. The time window, search bounds and response are implementation choices pending evaluator confirmation. [Measurements and limitations](GEOSPATIAL.md).
