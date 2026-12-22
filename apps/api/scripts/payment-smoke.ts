@@ -9,6 +9,7 @@ import { sign } from '../test/support/payment.ts';
 const network = 'payment-' + randomUUID();
 const db = network + '-db';
 const api = network + '-api';
+const worker = network + '-worker';
 const image = 'tomato-live-api:smoke';
 const password = randomBytes(24).toString('hex');
 const env = {
@@ -87,11 +88,13 @@ async function run() {
     'PAYMENT_WEBHOOK_SECRET',
     '-e',
     'ENABLE_EVAL_ENDPOINTS=true',
+    '-e',
+    'DISPATCH_WORKER_ENABLED=true',
     '-p',
     '127.0.0.1::3000',
     image,
   );
-  const base = 'http://' + docker('port', api, '3000/tcp');
+  let base = 'http://' + docker('port', api, '3000/tcp');
   await ready(async () => (await fetch(base + '/ready')).ok);
   check(
     (await fetch(base + '/health')).ok && (await fetch(base + '/docs/')).ok,
@@ -116,12 +119,12 @@ async function run() {
     await post('/api/eval/actors', {
       customers: 1,
       restaurants: 1,
-      riders: 1,
+      riders: 2,
       rider_capacity: 2,
       near: { lat: 23.02, lng: 72.57 },
     })
   ).json();
-  check(actors.riders.length === 1, 'Provisioning');
+  check(actors.riders.length === 2, 'Provisioning');
   const customer = { authorization: 'Bearer ' + actors.customers[0].token };
   const owner = actors.restaurants[0];
   const place = () =>
@@ -215,6 +218,27 @@ async function run() {
     docker('exec', db, 'psql', '-U', 'postgres', '-Atc', query) === '1|1|1',
     'Settlement and handoff counts',
   );
+  const ping = (index: number) =>
+    post(
+      '/api/riders/' + actors.riders[index].id + '/location',
+      { lat: 23.0201234, lng: 72.57 },
+      { authorization: 'Bearer ' + actors.riders[index].token },
+    );
+  const offers = async (index: number) => {
+    const rider = actors.riders[index];
+    const response = await fetch(base + '/api/riders/' + rider.id + '/offers', {
+      headers: { authorization: 'Bearer ' + rider.token },
+    });
+    check(
+      response.ok && response.headers.get('cache-control') === 'no-store',
+      'Offers headers',
+    );
+    const { offers } = await response.json();
+    return offers;
+  };
+  check((await ping(0)).ok, 'First rider ping');
+  await ready(async () => (await offers(0))[0]?.order_id === id);
+  check((await ping(1)).ok, 'Second rider ping');
   const other = await (await place()).json();
   const cli = execFileSync(
     process.execPath,
@@ -230,7 +254,53 @@ async function run() {
     { encoding: 'utf8', stdio: 'pipe', env },
   );
   check(cli.trim() === 'Payment webhook HTTP 200', 'Simulator');
-  const logs = docker('logs', api);
+  docker('stop', api);
+  check(
+    docker('inspect', '--format', '{{.State.ExitCode}}', api) === '0',
+    'API drained',
+  );
+  // Leave the pending reservation untouched for a full wall-clock deadline.
+  await wait(30100);
+  docker('stop', db);
+  docker(
+    'run',
+    '-d',
+    ...common,
+    '--name',
+    worker,
+    image,
+    'node',
+    'apps/api/dist/worker.js',
+  );
+  await ready(async () =>
+    docker('logs', worker).includes('Dispatch transaction failed'),
+  );
+  docker('start', db);
+  await ready(
+    async () =>
+      docker(
+        'exec',
+        db,
+        'psql',
+        '-U',
+        'postgres',
+        '-Atc',
+        "SELECT string_agg(state,',' ORDER BY attempt) FROM dispatch_offers",
+      ) === 'EXPIRED,PENDING',
+  );
+  docker('stop', worker);
+  check(
+    docker('inspect', '--format', '{{.State.ExitCode}}', worker) === '0',
+    'Worker drained',
+  );
+  docker('start', api);
+  base = 'http://' + docker('port', api, '3000/tcp');
+  await ready(async () => (await fetch(base + '/ready')).ok);
+  check(
+    (await offers(0)).length === 0 && (await offers(1))[0]?.order_id === id,
+    'Recovered rotation',
+  );
+  const logs = docker('logs', api) + docker('logs', worker);
   for (const value of [
     password,
     env.JWT_SECRET,
@@ -241,10 +311,13 @@ async function run() {
     event.id,
     owner.token,
     actors.customers[0].token,
+    actors.riders[0].token,
+    actors.riders[1].token,
+    '23.0201234',
   ])
     check(!logs.includes(value), 'Sensitive log entry');
   process.stdout.write(
-    'Container payment flow, replay, handoff, logs and CLI passed.\n',
+    'Container payment flow, replay, handoff, dispatch, expiry, outage recovery, logs and CLI passed.\n',
   );
 }
 
@@ -257,6 +330,7 @@ try {
   process.exitCode = 1;
 } finally {
   for (const args of [
+    ['rm', '-fv', worker],
     ['rm', '-fv', api],
     ['rm', '-fv', db],
     ['network', 'rm', network],
