@@ -80,6 +80,10 @@ The [transaction and invariant audit](docs/RELIABILITY.md) covers migrations 000
 
 The tracking gateway batches authorized order reads through the ordinary pool. Each read uses one PostgreSQL snapshot for order history, customer ownership, assignment and current location. Transactional triggers issue identifier-only `NOTIFY` wake-ups. The API's dedicated listener reconnects and refreshes active orders. Periodic reconciliation also recovers missed wakes and revalidates access. SSE cursors recover lifecycle history across processes and latest state recovers assignment and GPS. The [tracking design](docs/TRACKING.md) specifies ordering, freshness, bounded output and shutdown.
 
+## Implemented in Phase 6B
+
+Order location snapshots, lifecycle times, settlement evidence and the latest eligible GPS supply the [ETA calculation](docs/ETA.md). Migration `0009_eta` adds bounded movement evidence to the rider's existing row. The same SQL projection and deterministic calculation serve customer GET and SSE. The stream shares one calculation per watched order/customer pair and refreshes through existing reconciliation, location expiry and transactional wakes.
+
 ## Planned system
 
 ```mermaid
@@ -110,10 +114,6 @@ The API and worker have separate entry points and share domain modules. Both can
 | Payments and webhook events  | Implemented. Orders own payment status. One accepted provider event per order records the amount.                          |
 | Rider locations              | One latest-position row per rider, with coordinates and server-received time.                                              |
 | Jobs, offers and assignments | Jobs link to orders. Each occupied offer reserves one slot through acceptance and pickup. Terminal offers retain evidence. |
-
-### Tracking
-
-Phase 6B will add dynamic ETA to the tracking contract. Its calculation and freshness policy can extend the authorized snapshot and live change stream independently of lifecycle sequence and GPS revision.
 
 ### Support
 

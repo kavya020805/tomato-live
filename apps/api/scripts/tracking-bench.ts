@@ -4,8 +4,14 @@ import { randomUUID } from 'node:crypto';
 import { setTimeout as wait } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import { sql } from 'kysely';
+import { effectiveRiderSpeed, type DeliveryEta } from '../src/eta/estimate.ts';
+import {
+  readTrackingStates,
+  trackingEtaInput,
+  trackingStateQuery,
+} from '../src/tracking/state.ts';
 import { sign } from '../test/support/payment.ts';
-import { openTracking } from '../test/support/sse.ts';
+import { openTracking, type SseFrame } from '../test/support/sse.ts';
 import {
   apis,
   batch,
@@ -34,7 +40,7 @@ const processCount = process.argv[2] === '300' ? 300 : 100;
 const rounds = 13;
 const readers: Stream[] = [];
 const report: Record<string, unknown> = {
-  phase: '6A',
+  phase: '6B',
   subscribers: processCount,
   riders: 100,
   rounds,
@@ -56,12 +62,20 @@ function percentiles(samples: number[]) {
   };
 }
 
-async function order(buyer: Actor, store: Actor) {
+async function order(
+  buyer: Actor,
+  store: Actor,
+  delivery_location?: { lat: number; lng: number },
+) {
   return (
     await request<{ id: string }>(
       '/api/orders',
       buyer,
-      { restaurant_id: store.id, total: 100 },
+      {
+        restaurant_id: store.id,
+        total: 100,
+        ...(delivery_location ? { delivery_location } : {}),
+      },
       { headers: { 'idempotency-key': randomUUID() }, api: 1 },
     )
   ).id;
@@ -107,62 +121,150 @@ async function takeOffer(rider: Actor, id?: string) {
 
 async function expectFrame(stream: Stream, name: string) {
   let frame = await stream.next();
-  while (frame?.event === 'heartbeat') frame = await stream.next();
+  while (
+    frame?.event === 'heartbeat' ||
+    (frame?.event === 'eta' && name !== 'eta')
+  )
+    frame = await stream.next();
   assert.equal(frame?.event, name);
   return frame!;
 }
 
-async function smoke() {
+async function smoke(database: Db) {
   const {
     customers: [buyer],
     restaurants: [store],
     riders: [rider],
   } = await provision(1, 1, 1);
-  const id = await order(buyer!, store!);
+  const {
+    rows: [pickup],
+  } = await sql<{ lat: number; lng: number }>`
+    SELECT ST_Y(pickup_location::geometry) AS lat, ST_X(pickup_location::geometry) AS lng
+    FROM restaurant_profiles WHERE actor_id = ${store!.id}
+  `.execute(database);
+  const delivery = { lat: pickup!.lat + 0.012, lng: pickup!.lng };
+  const id = await order(buyer!, store!, delivery);
+  const evidence: object[] = [];
+  report.etaWorkflow = evidence;
+  async function record(frame: SseFrame, stage: DeliveryEta['stage']) {
+    const eta = frame.data.eta as DeliveryEta;
+    assert.equal(eta.stage, stage);
+    const [row] = await readTrackingStates(database, [
+      { orderId: id, actorId: buyer!.id },
+    ]);
+    const input = trackingEtaInput(row!.state!);
+    const speed = effectiveRiderSpeed(input);
+    evidence.push({
+      stage,
+      event: frame.event,
+      reason: eta.reason,
+      remainingGeographicMeters:
+        eta.method === 'GEOGRAPHIC_ESTIMATE'
+          ? Math.round(
+              (input.riderLegMeters ?? 0) + (input.deliveryMeters ?? 0),
+            )
+          : null,
+      effectiveRiderSpeedMps:
+        eta.method === 'GEOGRAPHIC_ESTIMATE' ? speed.speedMps : null,
+      speedSource: eta.method === 'GEOGRAPHIC_ESTIMATE' ? speed.source : null,
+      remainingSeconds: eta.remaining_seconds,
+      arrival: eta.estimated_arrival_at,
+      confidence: eta.confidence,
+    });
+    return eta;
+  }
   const opened = await openTracking(urls[0]!, id, buyer!.token);
   readers.push(opened);
   const initial = await expectFrame(opened, 'snapshot');
   assert.equal(initial.data.status, 'PLACED');
   assert.equal(initial.data.location, null);
+  assert.equal(
+    (await record(initial, 'AWAITING_PAYMENT')).reason,
+    'PAYMENT_REQUIRED',
+  );
   await pay(id);
   assert.equal(
     (await expectFrame(opened, 'payment')).data.payment_status,
     'SUCCEEDED',
   );
-  for (const state of ['ACCEPTED', 'READY']) {
+  await record(await expectFrame(opened, 'eta'), 'AWAITING_ACCEPTANCE');
+  for (const [state, stage] of [
+    ['ACCEPTED', 'PREPARING'],
+    ['READY', 'AWAITING_RIDER'],
+  ] as const) {
     await transition(id, store!, state, { api: 1 });
     assert.equal((await expectFrame(opened, 'status')).data.status, state);
+    await record(await expectFrame(opened, 'eta'), stage);
   }
-  await ping(rider!, 23.02, 72.57, 1);
+  await ping(rider!, pickup!.lat - 0.0017, pickup!.lng, 1);
   await takeOffer(rider!, id);
   assert.equal(
     (await expectFrame(opened, 'assignment')).data.rider_id,
     rider!.id,
   );
   await expectFrame(opened, 'location');
-  for (const lat of [23.0201, 23.0202]) {
-    const receipt = await ping(rider!, lat, 72.57, 1);
+  const assigned = await record(
+    await expectFrame(opened, 'eta'),
+    'TO_RESTAURANT',
+  );
+  for (const offset of [0.00115, 0.0006]) {
+    await wait(5000);
+    const lat = pickup!.lat - offset;
+    const receipt = await ping(rider!, lat, pickup!.lng, 1);
     assert.deepEqual((await expectFrame(opened, 'location')).data.location, {
       lat,
-      lng: 72.57,
+      lng: pickup!.lng,
       received_at: receipt.received_at,
     });
   }
+  const approaching = await record(
+    await expectFrame(opened, 'eta'),
+    'TO_RESTAURANT',
+  );
+  assert.equal(approaching.confidence, 'MEDIUM');
+  assert.ok(approaching.remaining_seconds! < assigned.remaining_seconds!);
   opened.close();
-  await ping(rider!, 23.0203, 72.57, 1);
   const resumed = await openTracking(urls[1]!, id, buyer!.token, initial.id);
   readers.push(resumed);
   await expectFrame(resumed, 'status');
   await expectFrame(resumed, 'status');
   const recovered = await expectFrame(resumed, 'snapshot');
-  assert.equal((recovered.data.location as { lat: number }).lat, 23.0203);
+  assert.equal(
+    (recovered.data.location as { lat: number }).lat,
+    pickup!.lat - 0.0006,
+  );
+  await record(recovered, 'TO_RESTAURANT');
   await transition(id, rider!, 'PICKED_UP', { api: 0 });
   assert.equal((await expectFrame(resumed, 'status')).data.status, 'PICKED_UP');
-  await transition(id, rider!, 'DELIVERED', { api: 0 });
+  const picked = await record(await expectFrame(resumed, 'eta'), 'TO_CUSTOMER');
+  await wait(10_000);
+  await ping(rider!, pickup!.lat + 0.0008, pickup!.lng, 0);
+  await expectFrame(resumed, 'location');
+  const closer = await record(await expectFrame(resumed, 'eta'), 'TO_CUSTOMER');
+  assert.ok(closer.remaining_seconds! < picked.remaining_seconds!);
+  // Set up a receipt approaching its real expiry, then wait for the gateway
+  // to observe expiry pass without a ping.
+  await sql`UPDATE rider_locations SET received_at = statement_timestamp() - interval '58 seconds',
+    movement_at = statement_timestamp() - interval '58 seconds', speed_mps = NULL, speed_samples = 0
+    WHERE rider_id = ${rider!.id}`.execute(database);
+  let location = await expectFrame(resumed, 'location');
+  if (location.data.location_fresh)
+    location = await expectFrame(resumed, 'location');
+  assert.equal(location.data.location, null);
   assert.equal(
-    (await expectFrame(resumed, 'completed')).data.status,
-    'DELIVERED',
+    (await record(await expectFrame(resumed, 'eta'), 'TO_CUSTOMER')).reason,
+    'RIDER_OFFLINE',
   );
+  await ping(rider!, pickup!.lat + 0.00085, pickup!.lng, 0);
+  assert.equal(
+    (await expectFrame(resumed, 'location')).data.location_fresh,
+    true,
+  );
+  await record(await expectFrame(resumed, 'eta'), 'TO_CUSTOMER');
+  await transition(id, rider!, 'DELIVERED', { api: 0 });
+  const completed = await expectFrame(resumed, 'completed');
+  assert.equal(completed.data.status, 'DELIVERED');
+  assert.equal((await record(completed, 'DELIVERED')).remaining_seconds, 0);
   await ping(rider!, 23.0204, 72.57, 0);
   assert.equal(await resumed.next(), null);
   report.httpWorkflow =
@@ -251,6 +353,22 @@ async function samplePools(database: Db, addresses: string[]) {
 
 async function measure(database: Db) {
   const { riders, ids, buyers, center } = await prepare();
+  const planKeys = ids
+    .slice(0, 64)
+    .map((id) => ({ orderId: id, actorId: buyers.get(id)!.id }));
+  const query = trackingStateQuery(planKeys);
+  const plan = await database.transaction().execute(async (tx) => {
+    await query.execute(tx);
+    const result = await sql<{ 'QUERY PLAN': string }>`
+      EXPLAIN (ANALYZE, BUFFERS) ${query}
+    `.execute(tx);
+    return result.rows.map((row) => row['QUERY PLAN']);
+  });
+  report.readPlan64 = plan.filter(
+    (line) =>
+      /Scan|Execution Time|Planning Time/.test(line) &&
+      !line.includes('Filter:'),
+  );
   const addresses = apis.map((api) =>
     docker(
       'inspect',
@@ -271,6 +389,7 @@ async function measure(database: Db) {
       const ms = performance.now() - started;
       assert.equal(first.data.order_id, id);
       assert.equal(first.data.rider_id, riders[rider]?.id);
+      assert.equal((first.data.eta as DeliveryEta).stage, 'TO_RESTAURANT');
       return { stream, ms, rider, id, port };
     }),
   );
@@ -344,10 +463,14 @@ async function measure(database: Db) {
     );
   };
   let lifecycle = 0;
+  let etaEvents = 0;
+  const etaMovementLatency: number[] = [];
   let prematurelyClosed = 0;
   const consumers = active.map(async ({ stream, rider, id }, i) => {
     // One real client leaves the response reader idle for the first three waves.
     if (i === 0) await wait(12_000);
+    let precedingPing: { started: number; receiptMs: number } | undefined;
+    let previousStage: DeliveryEta['stage'] = 'TO_RESTAURANT';
     try {
       for (;;) {
         const frame = await stream.next(18_000);
@@ -356,13 +479,42 @@ async function measure(database: Db) {
         assert.equal(frame.data.order_id, id);
         if (frame.event === 'location') {
           const received = performance.now();
-          const lat = (frame.data.location as { lat: number } | null)?.lat;
+          const location = frame.data.location as {
+            lat: number;
+            received_at: string;
+          } | null;
+          const lat = location?.lat;
           const began = lat === undefined ? undefined : starts[rider]?.get(lat);
+          precedingPing =
+            began === undefined
+              ? undefined
+              : {
+                  started: began,
+                  receiptMs: Date.parse(location!.received_at),
+                };
           if (lat !== undefined && began !== undefined)
             latency.push({ elapsed: received - began, received, rider, lat });
+        } else if (frame.event === 'eta') {
+          const eta = frame.data.eta as DeliveryEta;
+          etaEvents++;
+          // Correlate same-stage ETA with the immediately preceding fix only
+          // when the DB sample is within one second of the fix's receipt.
+          const sampleLagMs =
+            Date.parse(eta.updated_at) - (precedingPing?.receiptMs ?? 0);
+          if (
+            eta.stage === previousStage &&
+            precedingPing &&
+            sampleLagMs >= 0 &&
+            sampleLagMs <= 1000
+          )
+            etaMovementLatency.push(performance.now() - precedingPing.started);
+          previousStage = eta.stage;
+          precedingPing = undefined;
         } else if (frame.event === 'status' || frame.event === 'completed') {
+          precedingPing = undefined;
           lifecycle++;
           if (frame.event === 'completed') {
+            assert.equal((frame.data.eta as DeliveryEta).remaining_seconds, 0);
             assert.equal(await stream.next(), null);
             return;
           }
@@ -411,6 +563,11 @@ async function measure(database: Db) {
     durationMs: Number((performance.now() - began).toFixed(2)),
     expectedLocations: processCount * rounds,
     locations: latency.length,
+    gpsWrites: confirmations.reduce((count, rider) => count + rider.size, 0),
+    etaEvents,
+    pingStartToEtaMs: etaMovementLatency.length
+      ? percentiles(etaMovementLatency)
+      : null,
     coalescedOrUnobservedLocations: processCount * rounds - latency.length,
     expectedLifecycle: 2 * processCount,
     lifecycle,
@@ -434,6 +591,7 @@ async function measure(database: Db) {
   };
   assert.equal(prematurelyClosed, 0);
   assert.equal(lifecycle, 2 * processCount);
+  assert.ok(etaEvents >= processCount);
   assert.ok(latency.length >= processCount * (rounds - 1));
 }
 
@@ -492,7 +650,7 @@ try {
   db = await start(false);
   launchWorker();
   step = 'HTTP workflow';
-  await smoke();
+  await smoke(db);
   await db.destroy();
   db = undefined;
   step = 'database restart';

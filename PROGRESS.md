@@ -1,5 +1,13 @@
 # Project progress
 
+## Phase 6B verified locally · 22 December 2026 IST
+
+- [Stage-aware ETA](docs/ETA.md) completes M5 through the authorized tracking snapshot, live updates, reconnect and terminal events. Owning-customer order reads use the same calculation. Migration `0009_eta` adds bounded speed evidence to the existing GPS row and rider wakes for changes in active assignments.
+- Node 24.24.0 and pnpm 10.34.10 passed `pnpm check` with the production build and `pnpm test:integration`. All **155 unit and 185 PostgreSQL/PostGIS tests** passed without skips. Verified fresh migration, live Phase 6A upgrade with existing position and accepted assignment, and reruns. The evaluator fixture verified all 410 tokens. An early integration run found a test expecting completion before consuming the pickup event. The corrected test checks both frames in order.
+- Both Compose files validated and the production image built. Compiled migrations ran twice, and the signed payment smoke passed replay, offer expiry, outage, assignment restart and slot reuse. The two-API HTTP workflow with the standalone worker verified movement before and after pickup, cross-process ETA recovery, proactive GPS expiry, fresh GPS recovery, a zero-ETA delivery frame, database restart and SIGTERM. The location regression passed its 1,200 pings, 100-way race, mixed reads and writes and short 100 writes/s workload. Its five-second cadence p95 was 22.50 ms versus 15.52 ms in Phase 4.
+- The final 100- and 300-stream benchmarks delivered 1,300 and 3,900 location frames and 527 and 1,668 ETA patches without unexpected disconnects. Confirmation-to-location p95 was 48.09 ms and 52.84 ms. Initial snapshot p95 rose to 245.20 ms and 627.72 ms. The first 100-stream trial had higher location tails. The GET projection was consolidated before reruns. [Comparison, query plans and measured limitations](docs/ETA.md#realtime-benchmark).
+- Dependency audit found no known vulnerabilities. Redacted Gitleaks scans covered the staged and outgoing changes. The local environment and benchmark outputs remain ignored. [Hosted verification](https://github.com/kavya020805/tomato-live/actions/workflows/ci.yml) runs on push to main. Evaluator confirmation of the additive ETA shape remains open.
+
 ## Phase 6A complete locally · 22 December 2026 IST
 
 - [Authenticated tracking](docs/TRACKING.md) serves `GET /api/orders/:id/track` with durable lifecycle replay and current payment, assignment and permitted GPS. Migration `0008_tracking` adds transactional wake-up triggers. Each API shares one listener session and at most one batched tracking query through its existing pool. Dynamic ETA remains open for Phase 6B.

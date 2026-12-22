@@ -1,5 +1,9 @@
 # AI usage log
 
+## 22 December 2026 — Phase 6B
+
+Codex implemented the deterministic ETA model, atomic movement updates and customer GET and SSE integration. It exercised real PostgreSQL/PostGIS and containerized HTTP. Simulated rider paths demonstrate the algorithm's response to changing inputs. Runtime ETA uses geographic distances and explicit assumptions. [Formulas, evidence and limits](ETA.md).
+
 ## 22 December 2026 — Phase 6A
 
 Codex traced identity, order and assignment mutations, added transactional wake-ups and the authorized SSE gateway, and exercised snapshot races, privacy and recovery over real HTTP and PostgreSQL. The opt-in production-image benchmark records first snapshot and movement latency, lifecycle delivery and resource samples. [Design, reproduction and measurements](TRACKING.md).

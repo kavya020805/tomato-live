@@ -15,7 +15,20 @@ Seed demo accounts and log in as a customer. Call `/api/auth/me` and read the sa
 7. **What happens to a slow customer?** The first write reporting backpressure closes the stream. The client resumes from its last complete frame and can recover lifecycle events without an unbounded buffer.
 8. **How does the listener recover?** It reconnects with bounded jitter, registers `LISTEN`, then refreshes all subscriptions. A periodic reconciliation also covers silent gaps.
 9. **Why does shutdown need explicit SSE cleanup?** An SSE request remains an active HTTP response even when it sends nothing for seconds. The API closes tracking streams before draining ordinary responses and the pool.
-10. **Where will dynamic ETA go?** The snapshot already has a nullable ETA field. An ETA change can be a separate patch backed by its own calculation and freshness policy.
+10. **Where does ETA go?** The current snapshot includes ETA, and meaningful changes arrive as `eta` events. Terminal events carry zero at actual delivery or unavailable on cancellation.
+
+## Phase 6B ETA questions
+
+1. **What does the customer see before assignment?** Payment pending is unavailable. Subsequent stages combine elapsed acceptance, preparation or dispatch time with baseline pickup allowance and pickup-to-customer travel. Each waiting stage has an explicit cutoff.
+2. **What changes at pickup?** The rider-to-restaurant leg and collection time disappear. The calculation uses the fresh rider-to-customer leg and delivery handoff.
+3. **Why use a detour factor?** Spheroidal distance measures separation across the Earth. Multiplying by 1.35 approximates the extra path length introduced by streets and turns.
+4. **How is recent speed estimated?** Valid point pairs yield metres per second. A 0.35 EMA across accepted pings uses the current row as its bounded cross-instance state.
+5. **How does ETA handle GPS jitter?** Movement below ten metres does not train speed. Fifteen-second rounding and publication thresholds suppress small changes in the displayed estimate.
+6. **What happens when a rider stops moving?** Fresh GPS without enough recent movement falls to lower confidence with a slower fallback and a growing stall allowance. After 90 seconds the estimate becomes unavailable.
+7. **What happens when GPS goes stale?** The server receipt reaches 60 seconds, the shared sweep removes the marker and ETA becomes unavailable. Assignment persists and a new valid ping restores both views.
+8. **Why can ETA increase?** A rider can move away, slow down or stall. Each recalculation uses current evidence, so a longer remaining trip can produce a later arrival.
+9. **Why does ETA avoid pool exhaustion?** One query projects scalar distances with authorized state for up to 64 order/customer pairs. Each pair's subscribers share one calculation. The ten-second reconciliation handles time-based changes.
+10. **How could ETA support batching?** Once a route sequence is committed, feed the ordered travel and service legs into the calculation. Today a second active assignment lowers confidence and contributes no other customer data.
 
 ## Phase 5C reliability questions
 

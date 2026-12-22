@@ -1,6 +1,6 @@
-# Order tracking in Phase 6A
+# Order tracking
 
-`GET /api/orders/:id/track` streams order status, payment, assignment and the latest permitted rider position to the owning customer. Phase 6B will populate ETA. The snapshot has an explicit `eta: null` field until then.
+`GET /api/orders/:id/track` streams order status, payment, assignment, the latest permitted rider position and a stage-aware ETA to the owning customer. The [ETA design and measurements](ETA.md) explain the estimates and reason codes.
 
 ## Stream contract
 
@@ -20,11 +20,11 @@ The 200 response uses `text/event-stream; charset=utf-8`, `Cache-Control: no-cac
 ```text
 id: v1.74abe624-d214-4de2-92b4-a0f005754203.3.snapshot.SUCCEEDED.0.0
 event: snapshot
-data: {"order_id":"74abe624-d214-4de2-92b4-a0f005754203","status":"READY","sequence":3,"payment_status":"SUCCEEDED","rider_id":null,"location":null,"location_fresh":false,"eta":null,"server_time":"2026-12-22T10:30:00.000Z"}
+data: {"order_id":"74abe624-d214-4de2-92b4-a0f005754203","status":"READY","sequence":3,"payment_status":"SUCCEEDED","rider_id":null,"location":null,"location_fresh":false,"eta":{"stage":"AWAITING_RIDER","method":"UNAVAILABLE","reason":"DISPATCH_DELAY","confidence":null,"remaining_seconds":null,"lower_seconds":null,"upper_seconds":null,"estimated_arrival_at":null,"updated_at":"2026-12-22T10:30:00.000Z"},"server_time":"2026-12-22T10:30:00.000Z"}
 
 ```
 
-Every data event except `stream_closed` carries `order_id` and a cursor. Fields are provisional pending evaluator confirmation.
+Order data frames carry `order_id`. The `eta` frame carries current state and leaves the last cursor in place. Fields are provisional pending evaluator confirmation.
 
 | Event                    | Other data fields                                                                                                                   |
 | ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------- |
@@ -33,7 +33,8 @@ Every data event except `stream_closed` carries `order_id` and a cursor. Fields 
 | `payment`                | `payment_status`                                                                                                                    |
 | `assignment`             | `rider_id`, which can be null                                                                                                       |
 | `location`               | `location` as `{ "lat": 23.0225, "lng": 72.5714, "received_at": "2026-12-22T10:30:00.000Z" }` or null, plus `location_fresh`        |
-| `completed`, `cancelled` | `sequence`, terminal `status` and `occurred_at`. Clear the marker and assignment immediately.                                       |
+| `eta`                    | `eta` with stage, availability, heuristic bounds and arrival time.                                                                  |
+| `completed`, `cancelled` | `sequence`, terminal `status`, `occurred_at` and terminal `eta`. Clear the marker and assignment immediately.                       |
 | `stream_closed`          | `reason` of `token_expired`, `access_revoked`, `order_unavailable`, `unavailable` or `shutdown`. This control event is best-effort. |
 
 An already terminal order returns its final snapshot and ends. Live terminal events end the stream after the terminal frame. Clients should clear live location on any disconnect and stop retrying once they know the order is terminal. Renew authentication after expiry, and stop on access revocation or concealed 404.
@@ -44,7 +45,7 @@ The cursor is `v1.<order_uuid>.<sequence>.<event_identifier>`, up to 160 charact
 
 - Apply replayed lifecycle events in sequence order, then replace displayed state with the snapshot. Update `Last-Event-ID` only after parsing and applying a complete frame. Apply every snapshot as a full reset, even if its cursor repeats. Deduplicate lifecycle frames by order and sequence. Other live changes carry idempotent state patches. Avoid a permanent global deduplication set for location, since the same location availability state can recur.
 - An empty cursor requests a current snapshot. Malformed or overlong cursors get 400. A well-formed foreign or future cursor falls back to an authorized current snapshot. An older cursor for the authorized order replays every later stored lifecycle entry in ascending order from the same database snapshot. Terminal reconnects can replay a terminal event before the final snapshot.
-- Payment, assignment and GPS recover from current PostgreSQL state. The stream does not reconstruct GPS history. Several pings can supersede each other between reads. A reconnect can land on any API instance or a restarted process. No process-local sequence or sticky session is required.
+- Payment, assignment, GPS and ETA recover from current PostgreSQL state. Replay serves persisted lifecycle history, including actual terminal ETA. Intermediate estimates and GPS points are ephemeral. Several pings can supersede each other between reads. A reconnect can land on any API instance or a restarted process. No process-local sequence or sticky session is required.
 
 ## Notification and privacy boundaries
 
@@ -76,7 +77,7 @@ At 60 seconds since the server receipt, a missing point or an inactive rider mak
 ## Bounded execution
 
 - The first admitted tracking request starts one dedicated `LISTEN` client for the API process. It uses the same TLS configuration rules as the pool and reconnects after connection failure with jittered exponential delay starting at 125–250 ms, capped at 5–10 s. Successful registration invalidates in-flight reads and refreshes all watched orders. A shared ten-second reconciliation covers silent outages and missed notifications. The standalone worker uses its ordinary database connection only.
-- At most one tracking state query runs per API process at a time. Each batch covers up to 64 distinct order/customer pairs and shares state across that pair's local streams. A 25 ms window combines wakes, and arrivals during a read mark a bounded set for the next batch. This uses the existing ten-connection pool. An open stream holds no pooled connection.
+- At most one tracking state query runs per API process at a time. Each batch covers up to 64 distinct order/customer pairs and computes ETA once per pair for all its local streams. A 25 ms window combines wakes, and arrivals during a read mark a bounded set for the next batch. This uses the existing ten-connection pool. An open stream holds no pooled connection.
 - Defaults are 512 streams per API and four per actor per API. A rejected admission retains no registry slot. A socket hitting the Node write high-water mark is closed immediately and resumes from the browser's last applied cursor. There is no application write queue. The client may receive a prefix of a frame and should discard it on reconnect.
 - Fastify's `preClose` shuts down tracking admission, ends open streams, stops timers and joins any database refresh and listener. Fastify waits for ordinary HTTP requests to finish before closing the shared database. A permanent SSE response requires explicit closure even when idle keep-alive cleanup is enabled.
 
@@ -121,7 +122,7 @@ Build `docker build -t tomato-live-api:smoke .`, then run `pnpm tracking:bench` 
 
 The load uses 100 capacity-one riders and a five-second interval between ping waves across 60 seconds. Each subscriber's first snapshot time includes the HTTP connection and authorization. One monotonic clock measures request start, confirmed HTTP response and decoded event arrival, avoiding inter-host clock assumptions. Request start to arrival includes ingestion and is an upper bound on post-commit latency. The confirmation-to-arrival offset can be negative if the SSE reader observes the commit before the HTTP writer's client receives the response. One reader pauses for twelve seconds. PostgreSQL activity is sampled by API container address. The memory values are Docker snapshots and the pool peaks are sampled counts.
 
-### Measurements on 22 December 2026 IST
+### Phase 6A measurements on 22 December 2026 IST
 
 Local Windows Docker Desktop 29.6.2, Linux amd64, Node 24.24.0, PostgreSQL 17.12 and PostGIS 3.7.0. Times are in milliseconds. Each scenario writes a separate timestamped summary.
 
