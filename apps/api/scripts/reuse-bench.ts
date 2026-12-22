@@ -1,117 +1,17 @@
-import { execFileSync } from 'node:child_process';
-import { randomBytes, randomUUID } from 'node:crypto';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
 import { setTimeout as wait } from 'node:timers/promises';
 import { sql } from 'kysely';
-import { openDatabase } from '../src/db/database.ts';
-import { createLogger } from '../src/logger.ts';
-import { postgisImage } from '../test/integration/postgis-image.ts';
-import { testEnv } from '../test/support/config.ts';
 import { sign } from '../test/support/payment.ts';
-
-const name = 'phase5b-' + randomUUID();
-const directory = '.tools/' + name;
-mkdirSync('.tools', { recursive: true });
-mkdirSync(directory);
-const password = randomBytes(24).toString('hex');
-const postgres = name + '-db';
-const image = 'tomato-live-api:smoke';
-const apis = [name + '-a', name + '-b'];
-const urls: string[] = [];
-const database = (host: string) =>
-  'postgresql://postgres:' + password + '@' + host + '/postgres';
-const docker = (...args: string[]) =>
-  execFileSync('docker', args, {
-    encoding: 'utf8',
-    stdio: 'pipe',
-    timeout: 60000,
-    maxBuffer: 16 * 1024 * 1024,
-    env: {
-      ...process.env,
-      ...testEnv,
-      POSTGRES_PASSWORD: password,
-      DATABASE_URL: database(postgres),
-    },
-  }).trim();
-
-async function until(test: () => Promise<boolean>) {
-  for (let i = 0; i < 100; i++) {
-    try {
-      if (await test()) return;
-    } catch {
-      /* Startup probes may fail before binding. */
-    }
-    await wait(200);
-  }
-  throw new Error('Startup failed');
-}
-
-async function start() {
-  docker('network', 'create', name);
-  const run = ['run', '-d', '--network', name, '--name'];
-  docker(
-    ...run,
-    postgres,
-    '-e',
-    'POSTGRES_PASSWORD',
-    '-p',
-    '127.0.0.1::5432',
-    postgisImage,
-  );
-  await until(async () =>
-    docker(
-      'exec',
-      postgres,
-      'pg_isready',
-      '-h',
-      '127.0.0.1',
-      '-U',
-      'postgres',
-    ).includes('accepting connections'),
-  );
-  docker(
-    'run',
-    '--rm',
-    '--network',
-    name,
-    '-e',
-    'DATABASE_URL',
-    image,
-    'node',
-    'apps/api/dist/db/migrate.js',
-  );
-  for (const api of apis) {
-    docker(
-      ...run,
-      api,
-      '-p',
-      '127.0.0.1::3000',
-      '-e',
-      'DATABASE_URL',
-      '-e',
-      'JWT_SECRET',
-      '-e',
-      'PAYMENT_WEBHOOK_SECRET',
-      '-e',
-      'ENABLE_EVAL_ENDPOINTS=true',
-      '-e',
-      'DISPATCH_WORKER_ENABLED=true',
-      '-e',
-      'LOG_LEVEL=debug',
-      image,
-    );
-    const url = 'http://' + docker('port', api, '3000/tcp');
-    await until(async () => (await fetch(url + '/ready')).ok);
-    urls.push(url);
-  }
-  return openDatabase(
-    database(docker('port', postgres, '5432/tcp')),
-    createLogger('silent'),
-  );
-}
-
-type Db = Awaited<ReturnType<typeof start>>;
-type Actor = { id: string; token: string };
+import {
+  apis,
+  urls,
+  batch,
+  docker,
+  start,
+  finish,
+  type Db,
+  type Actor,
+} from './bench-stack.ts';
 type Assignment = { order_id: string; rider: Actor };
 let round = 0;
 const errors: Record<string, number> = {};
@@ -150,29 +50,18 @@ async function request(
   }
   return res.json();
 }
-async function batch<T>(
-  items: T[],
-  perform: (item: T, index: number) => Promise<void>,
-) {
-  let next = 0;
-  await Promise.all(
-    Array.from({ length: Math.min(items.length, 12) }, async () => {
-      while (next < items.length) {
-        const i = next++;
-        await perform(items[i]!, i);
-      }
-    }),
-  );
-}
 const latency = { accept: [] as number[], release: [] as number[] };
 function percentiles(values: number[]) {
   const sorted = values.toSorted((a, b) => a - b);
-  return [0.5, 0.95, 0.99].map(
-    (p) => sorted[Math.ceil(p * sorted.length) - 1] ?? null,
-  );
+  return {
+    n: values.length,
+    p50_p95_p99: [0.5, 0.95, 0.99].map(
+      (p) => sorted[Math.ceil(p * sorted.length) - 1] ?? null,
+    ),
+  };
 }
 let peak = 0,
-  blocked = 0,
+  missedAtFullOccupancy = 0,
   pings = 0;
 async function workload(db: Db) {
   const near = { lat: 23.02, lng: 72.57 };
@@ -270,7 +159,7 @@ async function workload(db: Db) {
         waiting.length === 200 &&
         sample.missed === 100
       ) {
-        blocked = sample.missed;
+        missedAtFullOccupancy = sample.missed;
         nextDelivery = performance.now() + 2000;
       }
       if (performance.now() >= nextDelivery) {
@@ -328,6 +217,8 @@ async function audit(db: Db) {
   const first = offers.flatMap((row) => row.first_ms ?? []);
   const reused = offers.flatMap((row) => row.reuse_ms ?? []);
   return {
+    expected: 300,
+    missingOrders: 300 - orders.length,
     created: orders.length,
     offers: offers.length,
     accepted: offers.filter((row) => row.accepted).length,
@@ -335,15 +226,14 @@ async function audit(db: Db) {
     completed: offers.filter((row) => row.state === 'COMPLETED').length,
     reused: reused.length,
     peak,
-    initiallyFeasible: orders.length - blocked,
-    blocked,
+    missedAtFullOccupancy,
     firstOfferMs: percentiles(first),
-    initialOfferMs: percentiles(
+    firstUseSlotFirstOfferMs: percentiles(
       offers
         .filter((row) => row.reuse_ms === null)
         .flatMap((row) => row.first_ms ?? []),
     ),
-    blockedOfferMs: percentiles(
+    reusedSlotFirstOfferMs: percentiles(
       offers
         .filter((row) => row.reuse_ms !== null)
         .flatMap((row) => row.first_ms ?? []),
@@ -387,12 +277,17 @@ try {
       byWorker.some((n) => n === 0) ||
       byWorker.reduce((total, count) => total + count, 0) !== 300 ||
       stats.created !== 300 ||
+      stats.firstOfferMs.n !== 300 ||
+      stats.firstUseSlotFirstOfferMs.n !== 200 ||
+      stats.reusedSlotFirstOfferMs.n !== 100 ||
+      stats.acceptMs.n !== 300 ||
+      stats.deliveryReleaseMs.n !== 300 ||
       stats.offers !== 300 ||
       stats.delivered !== 300 ||
       stats.accepted !== 300 ||
       stats.completed !== 300 ||
       stats.peak !== 200 ||
-      stats.blocked !== 100 ||
+      stats.missedAtFullOccupancy !== 100 ||
       stats.reused !== 100 ||
       stats.occupied ||
       stats.duplicateAssignments ||
@@ -408,22 +303,15 @@ try {
   } finally {
     await db.destroy();
   }
-} catch {
+} catch (err) {
+  report.failureLocation =
+    err instanceof Error
+      ? err.stack
+          ?.split('\n')
+          .filter((x) => x.includes('/scripts/'))
+          .map((x) => x.split('/scripts/').at(-1))
+      : undefined;
   error('infrastructure');
 } finally {
-  for (const args of [
-    ...apis.map((api) => ['rm', '-fv', api]),
-    ['rm', '-fv', postgres],
-    ['network', 'rm', name],
-  ]) {
-    try {
-      docker(...args);
-    } catch {
-      error('cleanup');
-    }
-  }
-  const file = directory + '/summary.json';
-  writeFileSync(file, JSON.stringify(report, null, 2), { flag: 'wx' });
-  console.log(file, report);
-  if (Object.keys(errors).length) process.exitCode = 1;
+  finish(report, errors);
 }

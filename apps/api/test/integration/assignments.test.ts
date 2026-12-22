@@ -496,12 +496,13 @@ it.each(['before', 'after', 'racing'])(
   async (timing) => {
     const { o, admin } = await setup();
     const cancel = () => status(o, 'CANCELLED', b, auth(admin.id, 'ADMIN'));
+    if (timing === 'racing') await due();
     const [accepted, cancelled] =
       timing === 'before'
         ? [undefined, await cancel()]
         : timing === 'after'
           ? [await accept(o), await cancel()]
-          : await Promise.all([accept(o), cancel()]);
+          : await Promise.all([accept(o), cancel(), tick()]);
     expect(cancelled.statusCode).toBe(200);
     expect(cancelled.json()).toMatchObject({
       status: 'CANCELLED',
@@ -529,6 +530,55 @@ it.each(['before', 'after', 'racing'])(
     expect((await status(o, 'PICKED_UP')).statusCode).toBe(403);
     await due();
     expect(await tick()).toBe('idle');
+  },
+);
+
+it('rejects missing occupancy, missing acceptance evidence and spurious timestamps', async () => {
+  await setup();
+  for (const change of [
+    sql`slot_limit=NULL`,
+    sql`state='ACCEPTED'`,
+    sql`accepted_at=created_at`,
+    sql`state='COMPLETED',slot_limit=NULL,resolved_at=clock_timestamp()`,
+    sql`state='CANCELLED',slot_limit=NULL`,
+    sql`state='CANCELLED',slot_limit=NULL,accepted_at=expires_at,resolved_at=expires_at`,
+  ]) {
+    await expect(
+      sql`UPDATE dispatch_offers SET ${change}`.execute(db),
+    ).rejects.toMatchObject({ code: '23514' });
+  }
+});
+
+it.each(['DELIVERED', 'CANCELLED'])(
+  'reads only coherent snapshots across assignment and %s',
+  async (end) => {
+    const { o, customer, admin } = await setup();
+    const observe = async () => {
+      const result = await read(o, auth(customer, 'CUSTOMER'));
+      expect(result.statusCode).toBe(200);
+      const { status, rider_id } = result.json();
+      return [status, rider_id];
+    };
+    const before = await observe();
+    const change = async () => {
+      expect((await accept(o)).statusCode).toBe(200);
+      if (end === 'DELIVERED') {
+        expect((await status(o, 'PICKED_UP')).statusCode).toBe(200);
+        expect((await status(o, end)).statusCode).toBe(200);
+      } else
+        expect(
+          (await status(o, end, a, auth(admin.id, 'ADMIN'))).statusCode,
+        ).toBe(200);
+    };
+    const [, samples] = await Promise.all([
+      change(),
+      Promise.all(Array.from({ length: 16 }, async () => observe())),
+    ]);
+    expect(before).toEqual(['READY', undefined]);
+    const possible = [before, ['READY', o.rider_id], [end, undefined]];
+    if (end === 'DELIVERED') possible.push(['PICKED_UP', o.rider_id]);
+    for (const snapshot of samples) expect(possible).toContainEqual(snapshot);
+    expect(await observe()).toEqual([end, undefined]);
   },
 );
 

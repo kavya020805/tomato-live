@@ -15,6 +15,7 @@
     "payment:smoke": "node apps/api/scripts/payment-smoke.ts",
     "dispatch:bench": "node apps/api/scripts/dispatch-bench.ts",
     "reuse:bench": "node apps/api/scripts/reuse-bench.ts",
+    "reliability": "node apps/api/scripts/reliability.ts",
     "location:bench": "node apps/api/scripts/location-bench.ts",
     "payment:simulate": "node --env-file-if-exists=.env apps/api/scripts/payment.ts",
     "seed:demo": "node --env-file-if-exists=.env apps/api/src/identity/seed-demo.ts",
@@ -22,7 +23,7 @@
     "format:check": "prettier --check .",
     "typecheck": "tsc -p apps/api/tsconfig.json",
     "test": "vitest run --project unit",
-    "test:integration": "vitest run --project integration",
+    "test:integration": "vitest run --project integration --maxWorkers=2",
     "check": "corepack pnpm format:check && corepack pnpm lint && corepack pnpm typecheck && corepack pnpm test && corepack pnpm build"
   },
   "devDependencies": {

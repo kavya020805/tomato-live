@@ -5,6 +5,7 @@ import {
 } from '@testcontainers/postgresql';
 import { sql } from 'kysely';
 import { afterAll, beforeAll, beforeEach, expect, it } from 'vitest';
+import { reconcile } from '../../scripts/reconcile.ts';
 import { createApp } from '../../src/app.ts';
 import { loadConfig } from '../../src/config.ts';
 import { openDatabase } from '../../src/db/database.ts';
@@ -237,12 +238,77 @@ it('finds rider 101 past a hundred full profiles', async () => {
   for (let i = 0; i < 101; i++) expect(await tick()).toBe('offered');
   expect((await history()).map((r) => r.rider_id)).toEqual(riders);
 });
-async function waitForBlock() {
+
+it('rechecks the final slot after a shared candidate race and retains every loser', async () => {
+  const { admin } = await seedDispatch(db, 1, 2);
+  const [held] = await readyOrders(db);
+  expect(await tick()).toBe('offered');
+  await readyOrders(db, 12);
+  let race: Promise<string[]> | undefined;
+  await db.transaction().execute(async (tx) => {
+    await sql`SELECT FROM rider_profiles FOR UPDATE`.execute(tx);
+    race = Promise.all(
+      Array.from({ length: 12 }, (_, i) => tick(i % 2 ? db : other)),
+    );
+    await waitForBlock(4);
+  });
+  const outcomes = await race!;
+  expect(outcomes.filter((x) => x === 'offered')).toHaveLength(1);
+  expect(
+    outcomes.filter((x) => x === 'contended').length,
+  ).toBeGreaterThanOrEqual(3);
+  expect((await history()).map((o) => o.slot)).toEqual([1, 2]);
+  expect(
+    (
+      await sql`SELECT FROM dispatch_requests q WHERE NOT EXISTS
+    (SELECT FROM dispatch_offers d WHERE d.order_id=q.order_id)
+    AND q.invalidated_at IS NULL AND q.assigned_at IS NULL AND isfinite(q.next_attempt_at)`.execute(
+        db,
+      )
+    ).rows,
+  ).toHaveLength(11);
+  await transitionOrder(
+    db,
+    held!,
+    { ...admin, active: true, created_at: new Date() },
+    'CANCELLED',
+    'Free slot',
+  );
+  await wait(550);
+  expect(await tick(other)).toBe('offered');
+  expect((await history()).map((o) => o.slot_limit)).toEqual([null, 2, 2]);
+});
+
+it('prefers a new arrival after all prior riders timed out and cooled down', async () => {
+  const {
+    riders: [a, b, c],
+  } = await seedDispatch(db, 3, 1);
+  await sql`UPDATE actors SET active=false WHERE id=${c}`.execute(db);
+  await readyOrders(db);
+  for (const rider of [a, b]) {
+    expect(await tick()).toBe('offered');
+    expect((await history()).find((o) => o.state === 'PENDING')?.rider_id).toBe(
+      rider,
+    );
+    await expire();
+    expect(await tick(other)).toBe('expired');
+  }
+  expect(await tick()).toBe('unavailable');
+  await sql`UPDATE dispatch_offers SET created_at=created_at-interval '31 seconds',
+    expires_at=expires_at-interval '31 seconds'`.execute(db);
+  await sql`UPDATE actors SET active=true WHERE id=${c}`.execute(db);
+  await due();
+  expect(await tick(other)).toBe('offered');
+  expect((await history()).find((o) => o.state === 'PENDING')?.rider_id).toBe(
+    c,
+  );
+});
+async function waitForBlock(minimum = 1) {
   for (let i = 0; i < 80; i++) {
     const { rows } =
       await sql`SELECT FROM pg_stat_activity WHERE datname=current_database()
       AND wait_event_type='Lock' AND query LIKE '%rider_profiles%'`.execute(db);
-    if (rows.length) return;
+    if (rows.length >= minimum) return;
     await wait(10);
   }
   throw new Error('No profile wait observed');
@@ -438,6 +504,34 @@ it('recovers a due order when a blocked worker loses its database session', asyn
   expect(await history()).toHaveLength(0);
   expect(await tick()).toBe('offered');
   expect(await history()).toHaveLength(1);
+});
+
+it('detects a historical microsecond overlap but permits an exact handoff', async () => {
+  await seedDispatch(db, 1, 1);
+  const [, next] = await readyOrders(db, 2);
+  expect(await tick()).toBe('offered');
+  await expire();
+  // Make both intervals historical. The live indexes cannot detect this overlap.
+  await sql`UPDATE dispatch_offers SET state='EXPIRED',slot_limit=NULL,resolved_at=expires_at`.execute(
+    db,
+  );
+  await sql`INSERT INTO dispatch_offers(order_id,rider_id,attempt,slot,state,created_at,expires_at,resolved_at)
+    SELECT ${next},rider_id,1,slot,'CANCELLED',resolved_at,resolved_at+interval '30 seconds',clock_timestamp()
+    FROM dispatch_offers`.execute(db);
+  const before = await reconcile(db);
+  expect(before.violations).toMatchObject({
+    historicalSlotOverlaps: 0,
+    orphanOffers: 1,
+    missingInitial: 2,
+  });
+  await sql`UPDATE dispatch_offers SET created_at=created_at-interval '1 microsecond',
+    expires_at=expires_at-interval '1 microsecond' WHERE order_id=${next}`.execute(
+    db,
+  );
+  expect((await reconcile(db)).violations).toMatchObject({
+    historicalSlotOverlaps: 1,
+    duplicateSlots: 0,
+  });
 });
 
 it('rejects conflicting direct writes even without the worker lock protocol', async () => {
