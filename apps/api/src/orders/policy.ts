@@ -36,7 +36,7 @@ interface OrderState {
   payment_status: PaymentStatus;
 }
 
-// Future dispatch resolves this evidence from PostgreSQL under the order lock.
+// Reads resolve this in the order snapshot. Writes resolve it after locking the order.
 interface Assignment {
   orderId: string;
   riderId: string;

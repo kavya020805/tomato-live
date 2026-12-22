@@ -28,9 +28,11 @@ function orderItems(db: Database, id: string) {
 function orderResponse(
   order: Order,
   items: OrderResponse['items'],
+  riderId?: string,
 ): OrderResponse {
   return {
     id: order.id,
+    ...(riderId ? { rider_id: riderId } : {}),
     status: order.status,
     total: order.total,
     restaurant_id: order.restaurant_id,
@@ -181,12 +183,26 @@ export async function createOrder(
 }
 
 export async function readOrder(db: Database, id: string, actor: Actor) {
-  // Assignment verification is unavailable in Phase 2. Deny independently of existence.
-  if (actor.role === 'RIDER') throw new OrderError('ASSIGNMENT_REQUIRED');
-  const order = await byId(db, id).executeTakeFirst();
-  if (!order) throw new OrderError('ORDER_NOT_FOUND');
-  requireOrderAccess(order, actor);
-  return orderResponse(order, await orderItems(db, id));
+  const order = await byId(db, id)
+    .select(
+      sql<string | null>`(
+    SELECT rider_id FROM dispatch_offers WHERE order_id = orders.id
+      AND slot_limit IS NOT NULL AND state = 'ACCEPTED'
+  )`.as('rider_id'),
+    )
+    .executeTakeFirst();
+  if (!order) throw missingOrder(actor);
+  const assignment = order.rider_id
+    ? { orderId: order.id, riderId: order.rider_id, active: true }
+    : undefined;
+  requireOrderAccess(order, actor, assignment);
+  return orderResponse(order, await orderItems(db, id), assignment?.riderId);
+}
+
+function missingOrder(actor: Actor) {
+  return new OrderError(
+    actor.role === 'RIDER' ? 'ASSIGNMENT_REQUIRED' : 'ORDER_NOT_FOUND',
+  );
 }
 
 export function transitionOrder(
@@ -196,15 +212,25 @@ export function transitionOrder(
   status: OrderStatus,
   reason?: string,
 ) {
-  if (actor.role === 'RIDER') throw new OrderError('ASSIGNMENT_REQUIRED');
   return db
     .transaction()
     .setIsolationLevel('read committed')
     .execute(async (tx) => {
       // Payment and dispatch writers acquire this order lock before related rows.
       const order = await byId(tx, id).forUpdate().executeTakeFirst();
-      if (!order) throw new OrderError('ORDER_NOT_FOUND');
-      const change = planTransition(order, actor, status, reason);
+      if (!order) throw missingOrder(actor);
+      // A fresh statement sees an acceptance that committed during the order lock wait.
+      const assignment =
+        actor.role === 'RIDER'
+          ? (
+              await sql<{ orderId: string; riderId: string; active: boolean }>`
+        SELECT order_id AS "orderId", rider_id AS "riderId", true AS active
+        FROM dispatch_offers WHERE order_id = ${id} AND rider_id = ${actor.id}
+          AND slot_limit IS NOT NULL AND state = 'ACCEPTED' FOR UPDATE
+      `.execute(tx)
+            ).rows[0]
+          : undefined;
+      const change = planTransition(order, actor, status, reason, assignment);
       const updated = await tx
         .updateTable('orders')
         .set({
@@ -242,15 +268,30 @@ export function transitionOrder(
           .execute();
       }
       if (status === 'CANCELLED' && order.status === 'READY') {
-        await tx
+        const request = await tx
           .updateTable('dispatch_requests')
           .set({ invalidated_at: updated.updated_at })
           .where('order_id', '=', id)
           .where('invalidated_at', 'is', null)
-          .returning('order_id')
+          .returning('assigned_at')
           .executeTakeFirstOrThrow();
-        await cancelOffers(tx, id);
+        const released = await cancelOffers(tx, id);
+        if (request.assigned_at && released.numAffectedRows !== 1n)
+          throw new Error('Missing cancelled assignment');
       }
-      return orderResponse(updated, await orderItems(tx, id));
+      if (status === 'DELIVERED') {
+        const released =
+          await sql`UPDATE dispatch_offers SET state = 'COMPLETED',
+            resolved_at = clock_timestamp(), slot_limit = NULL
+          WHERE order_id = ${id} AND rider_id = ${actor.id}
+            AND slot_limit IS NOT NULL AND state = 'ACCEPTED'
+          RETURNING offer_id`.execute(tx);
+        if (!released.rows.length) throw new Error('Missing active assignment');
+      }
+      return orderResponse(
+        updated,
+        await orderItems(tx, id),
+        status === 'PICKED_UP' ? assignment?.riderId : undefined,
+      );
     });
 }

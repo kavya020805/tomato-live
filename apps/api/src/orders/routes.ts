@@ -99,7 +99,7 @@ export function registerOrderRoutes(
         ...shared,
         summary: 'Read an order’s current state',
         description:
-          'Available to the owning customer, owning restaurant and admins. Riders require a verified active assignment, unavailable in Phase 2. Foreign orders return 404.',
+          'Available to the owning customer, owning restaurant and admins. Riders require a verified active assignment. Foreign orders return 404.',
         params: orderParams,
         response: readResponses,
       },
@@ -119,7 +119,7 @@ export function registerOrderRoutes(
         ...shared,
         summary: 'Apply a legal order state transition',
         description:
-          'PLACED → ACCEPTED → READY requires the owning restaurant and successful payment for both steps. READY → PICKED_UP → DELIVERED requires a verified assigned rider, unavailable in Phase 2. Customers may cancel PLACED, restaurants may cancel PLACED or ACCEPTED, and admins may also cancel READY with a required reason. Owner scope applies. DELIVERED and CANCELLED are terminal. Repeats and illegal transitions return 409.',
+          'PLACED → ACCEPTED → READY requires the owning restaurant and successful payment for both steps. READY → PICKED_UP → DELIVERED requires a verified assigned rider. Customers may cancel PLACED, restaurants may cancel PLACED or ACCEPTED, and admins may also cancel READY with a required reason. Owner scope applies. DELIVERED and CANCELLED are terminal. Illegal transitions return 409. Riders lose access at delivery or cancellation. Only active assignments include rider_id.',
         params: orderParams,
         body: statusBody,
         response: writeResponses,

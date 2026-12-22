@@ -96,6 +96,7 @@ export const orderResponse = Type.Object(
     id: uuidSchema,
     status,
     total: money,
+    rider_id: Type.Optional(uuidSchema),
     restaurant_id: uuidSchema,
     payment_status: Type.Union(
       paymentStatuses.map((value) => Type.Literal(value)),
