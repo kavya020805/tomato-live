@@ -82,6 +82,7 @@ beforeAll(async () => {
   expect((await migrateToLatest(db)).results).toEqual([
     { migrationName: '0006_dispatch', direction: 'Up', status: 'Success' },
     { migrationName: '0007_assignments', direction: 'Up', status: 'Success' },
+    { migrationName: '0008_tracking', direction: 'Up', status: 'Success' },
   ]);
   expect(await migrateToLatest(db)).toEqual({ results: [] });
   expect(await tick(other)).toBe('offered');

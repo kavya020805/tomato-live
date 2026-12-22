@@ -20,12 +20,15 @@ import { registerOffers } from './dispatch/routes.ts';
 import { registerLocationRoute } from './location/routes.ts';
 import { registerPaymentRoute } from './payments/routes.ts';
 import { registerOrderRoutes } from './orders/routes.ts';
+import { TrackingGateway } from './tracking/gateway.ts';
+import { registerTrackingRoute } from './tracking/routes.ts';
 
 export function createApp(
   config: AppConfig,
   options?: {
     database?: AppDatabase;
     logger?: ReturnType<typeof createLogger>;
+    stopWorker?: () => Promise<void> | undefined;
   },
 ) {
   const logger: FastifyBaseLogger =
@@ -49,8 +52,10 @@ export function createApp(
   });
   const database =
     options?.database ?? createDatabase(config.databaseUrl, app.log);
+  const tracking = new TrackingGateway(database.db, config.tracking, app.log);
 
   app.decorateRequest('principal', null);
+  app.decorateRequest('tokenExpiresAt', 0);
   app.addHook('onRequest', async (request, reply) => {
     reply.header('x-request-id', request.id);
   });
@@ -59,6 +64,7 @@ export function createApp(
   let draining = false;
   app.addHook('preClose', async () => {
     draining = true;
+    await Promise.all([tracking.stop(), options?.stopWorker?.()]);
   });
   app.addHook('onResponse', async () => {
     if (draining) setImmediate(() => app.server.closeIdleConnections());
@@ -123,6 +129,7 @@ export function createApp(
     await registerIdentityRoutes(routes, database.db);
     registerOffers(routes, database.db);
     registerLocationRoute(routes, database.db);
+    registerTrackingRoute(routes, database.db, tracking);
     routes.register(async (orders) => registerOrderRoutes(orders, database.db));
     routes.register(async (payments) =>
       registerPaymentRoute(payments, database.db, config),

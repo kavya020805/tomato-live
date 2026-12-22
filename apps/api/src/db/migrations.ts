@@ -7,6 +7,7 @@ import * as orders from './0003-orders.ts';
 import * as locations from './0005-rider-locations.ts';
 import * as dispatch from './0006-dispatch.ts';
 import * as assignments from './0007-assignments.ts';
+import * as tracking from './0008-tracking.ts';
 
 const provider: MigrationProvider = {
   async getMigrations() {
@@ -22,6 +23,7 @@ const provider: MigrationProvider = {
       '0005_rider_locations': locations,
       '0006_dispatch': dispatch,
       '0007_assignments': assignments,
+      '0008_tracking': tracking,
     };
   },
 };

@@ -97,6 +97,7 @@ describe('Phase 0 routes', () => {
       '/api/orders',
       '/api/orders/{id}',
       '/api/orders/{id}/status',
+      '/api/orders/{id}/track',
       '/api/payments/webhook',
       '/api/riders/{id}/location',
       '/api/riders/{id}/offers',
@@ -104,6 +105,15 @@ describe('Phase 0 routes', () => {
       '/health',
       '/ready',
     ]);
+    expect(document.paths['/api/orders/{id}/track']).toMatchObject({
+      get: {
+        responses: {
+          200: {
+            content: { 'text/event-stream': { schema: { type: 'string' } } },
+          },
+        },
+      },
+    });
     expect(
       document.paths['/api/riders/{id}/offers/{offerId}/accept'],
     ).toMatchObject({

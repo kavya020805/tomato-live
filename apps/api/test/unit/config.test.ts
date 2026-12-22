@@ -8,6 +8,12 @@ describe('loadConfig', () => {
   it('uses safe local defaults and allows deployment overrides', () => {
     expect(loadConfig(testEnv)).toEqual({
       dispatch: { enabled: false, concurrency: 2, pollMs: 250, radius: 3000 },
+      tracking: {
+        listenerUrl: DATABASE_URL,
+        heartbeatMs: 15000,
+        maxStreams: 512,
+        maxStreamsPerActor: 4,
+      },
       host: '127.0.0.1',
       port: 3000,
       databaseUrl: DATABASE_URL,
@@ -34,6 +40,35 @@ describe('loadConfig', () => {
       tokenLifetimeSeconds: 120,
       enableEvalEndpoints: true,
     });
+  });
+
+  it('validates tracking limits and passes through the direct TLS URL', () => {
+    const direct =
+      'postgresql://db.example.test/tomato_live?sslmode=verify-full';
+    expect(
+      loadConfig({
+        ...testEnv,
+        TRACKING_DATABASE_URL: direct,
+        TRACKING_HEARTBEAT_SECONDS: '60',
+        TRACKING_MAX_STREAMS: '2000',
+        TRACKING_MAX_STREAMS_PER_ACTOR: '20',
+      }).tracking,
+    ).toEqual({
+      listenerUrl: direct,
+      heartbeatMs: 60000,
+      maxStreams: 2000,
+      maxStreamsPerActor: 20,
+    });
+    for (const [key, value] of [
+      ['TRACKING_DATABASE_URL', 'https://localhost/db'],
+      ['TRACKING_HEARTBEAT_SECONDS', '4'],
+      ['TRACKING_MAX_STREAMS', '2001'],
+      ['TRACKING_MAX_STREAMS_PER_ACTOR', '0'],
+    ] as const) {
+      expect(() => loadConfig({ ...testEnv, [key]: value })).toThrow(
+        new RegExp(`^${key} must`),
+      );
+    }
   });
 
   it('requires a separate nonblank webhook key and allows short provider keys', () => {

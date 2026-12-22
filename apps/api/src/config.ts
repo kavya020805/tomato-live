@@ -14,6 +14,7 @@ export type LogLevel = (typeof logLevels)[number];
 
 export interface AppConfig {
   dispatch: ReturnType<typeof dispatchConfig>;
+  tracking: ReturnType<typeof trackingConfig>;
   host: string;
   port: number;
   databaseUrl: string;
@@ -28,9 +29,11 @@ export interface AppConfig {
 // Only fixed messages belong in this error. Startup logs may display them.
 export class ConfigError extends Error {}
 
-export function readDatabaseUrl(value: string | undefined): string {
-  const message =
-    'DATABASE_URL must be a PostgreSQL URL with a hostname and database name.';
+export function readDatabaseUrl(
+  value: string | undefined,
+  key = 'DATABASE_URL',
+): string {
+  const message = `${key} must be a PostgreSQL URL with a hostname and database name.`;
   if (!value || /\s/.test(value)) throw new ConfigError(message);
 
   try {
@@ -57,24 +60,49 @@ export function readWebhookSecret(value: string | undefined): string {
   return value;
 }
 
+function integer(
+  env: NodeJS.ProcessEnv,
+  key: string,
+  fallback: number,
+  min: number,
+  max: number,
+) {
+  const raw = env[key] ?? String(fallback);
+  const value = Number(raw);
+  if (!/^[0-9]+$/.test(raw) || value < min || value > max)
+    throw new ConfigError(
+      key + ' must be an integer from ' + min + ' to ' + max + '.',
+    );
+  return value;
+}
+
+function trackingConfig(env: NodeJS.ProcessEnv) {
+  const direct = env.TRACKING_DATABASE_URL;
+  return {
+    listenerUrl: direct
+      ? readDatabaseUrl(direct, 'TRACKING_DATABASE_URL')
+      : readDatabaseUrl(env.DATABASE_URL),
+    heartbeatMs: integer(env, 'TRACKING_HEARTBEAT_SECONDS', 15, 5, 60) * 1000,
+    maxStreams: integer(env, 'TRACKING_MAX_STREAMS', 512, 1, 2000),
+    maxStreamsPerActor: integer(
+      env,
+      'TRACKING_MAX_STREAMS_PER_ACTOR',
+      4,
+      1,
+      20,
+    ),
+  };
+}
+
 export function dispatchConfig(env: NodeJS.ProcessEnv) {
   const enabled = env.DISPATCH_WORKER_ENABLED ?? 'false';
   if (enabled !== 'false' && enabled !== 'true')
     throw new ConfigError('DISPATCH_WORKER_ENABLED must be true or false.');
-  function integer(key: string, fallback: number, min: number, max: number) {
-    const raw = env[key] ?? String(fallback);
-    const value = Number(raw);
-    if (!/^[0-9]+$/.test(raw) || value < min || value > max)
-      throw new ConfigError(
-        key + ' must be an integer from ' + min + ' to ' + max + '.',
-      );
-    return value;
-  }
   return {
     enabled: enabled === 'true',
-    concurrency: integer('DISPATCH_WORKER_CONCURRENCY', 2, 1, 4),
-    pollMs: integer('DISPATCH_POLL_INTERVAL_MS', 250, 50, 5000),
-    radius: integer('DISPATCH_RADIUS_METERS', 3000, 1, 50000),
+    concurrency: integer(env, 'DISPATCH_WORKER_CONCURRENCY', 2, 1, 4),
+    pollMs: integer(env, 'DISPATCH_POLL_INTERVAL_MS', 250, 50, 5000),
+    radius: integer(env, 'DISPATCH_RADIUS_METERS', 3000, 1, 50000),
   };
 }
 
@@ -142,6 +170,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): AppConfig {
 
   return {
     dispatch: dispatchConfig(env),
+    tracking: trackingConfig(env),
     host,
     port,
     databaseUrl: readDatabaseUrl(env.DATABASE_URL),

@@ -129,15 +129,22 @@ async function upgrade() {
     db,
   );
   const before = await offers();
-  expect((await migrateToLatest(db)).results).toEqual([
+  expect(
+    (await createMigrator(db).migrateTo('0007_assignments')).results,
+  ).toEqual([
     { migrationName: '0007_assignments', direction: 'Up', status: 'Success' },
   ]);
-  expect(await migrateToLatest(db)).toEqual({ results: [] });
   expect(await offers()).toEqual(
     before.map((row) => ({ ...row, accepted_at: null })),
   );
   const pending = before.find((row) => row.state === 'PENDING')!;
   expect((await accept(pending)).statusCode).toBe(200);
+  const accepted = await offers();
+  expect((await migrateToLatest(db)).results).toEqual([
+    { migrationName: '0008_tracking', direction: 'Up', status: 'Success' },
+  ]);
+  expect(await migrateToLatest(db)).toEqual({ results: [] });
+  expect(await offers()).toEqual(accepted);
   expect(
     (await offers()).find((row) => row.state === 'ACCEPTED'),
   ).toMatchObject({

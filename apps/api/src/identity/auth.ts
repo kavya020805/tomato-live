@@ -15,9 +15,12 @@ interface Claims {
   role: Role;
 }
 
+type VerifiedClaims = Claims & { exp: number };
+
 declare module 'fastify' {
   interface FastifyRequest {
     principal: Actor | null;
+    tokenExpiresAt: number;
   }
 }
 
@@ -44,7 +47,7 @@ export function issueToken(jwt: JWT, actor: { id: string; role: Role }) {
   return jwt.sign(claims);
 }
 
-function validClaims(value: object): value is Claims {
+function validClaims(value: object): value is VerifiedClaims {
   return (
     'sub' in value &&
     typeof value.sub === 'string' &&
@@ -92,6 +95,7 @@ export function authenticate(db: Kysely<DatabaseTables>) {
     if (!actor?.active || actor.role !== claims.role)
       return unauthorized(reply);
     request.principal = actor;
+    request.tokenExpiresAt = claims.exp * 1000;
   };
 }
 

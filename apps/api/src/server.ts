@@ -15,7 +15,6 @@ async function shutdown(signal: NodeJS.Signals) {
   closing = true;
   logger.info({ signal }, 'Stopping API');
   try {
-    await worker?.stop();
     await app.close();
   } catch (err) {
     logger.error({ err }, 'API shutdown failed');
@@ -27,7 +26,11 @@ try {
   const config = loadConfig(process.env);
   logger = createLogger(config.logLevel);
   const database = createDatabase(config.databaseUrl, logger);
-  app = createApp(config, { logger, database });
+  app = createApp(config, {
+    logger,
+    database,
+    stopWorker: () => worker?.stop(),
+  });
   process.once('SIGINT', shutdown);
   process.once('SIGTERM', shutdown);
   await app.listen({ host: config.host, port: config.port });
