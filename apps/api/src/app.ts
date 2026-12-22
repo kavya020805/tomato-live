@@ -16,6 +16,7 @@ import { createLogger } from './logger.ts';
 import { jwtOptions } from './identity/auth.ts';
 import { registerEvaluationRoute } from './identity/evaluation.ts';
 import { registerIdentityRoutes } from './identity/routes.ts';
+import { registerOffers } from './dispatch/routes.ts';
 import { registerLocationRoute } from './location/routes.ts';
 import { registerPaymentRoute } from './payments/routes.ts';
 import { registerOrderRoutes } from './orders/routes.ts';
@@ -64,9 +65,10 @@ export function createApp(
         title: 'Tomato Live API',
         version: '0.1.0',
         description:
-          'Tomato Live service probes, actor authentication, evaluation provisioning, rider locations, orders and signed payments.',
+          'Tomato Live service probes, actor authentication, evaluation provisioning, rider locations and offers, orders and signed payments.',
       },
       tags: [
+        { name: 'Offers', description: 'Current rider offers' },
         { name: 'Rider location', description: 'Current rider position' },
         { name: 'Payments', description: 'Signed payment notifications' },
         {
@@ -100,6 +102,7 @@ export function createApp(
   // Register routes after Swagger so its onRoute hook can discover them.
   app.register(async (routes) => {
     await registerIdentityRoutes(routes, database.db);
+    registerOffers(routes, database.db);
     registerLocationRoute(routes, database.db);
     routes.register(async (orders) => registerOrderRoutes(orders, database.db));
     routes.register(async (payments) =>

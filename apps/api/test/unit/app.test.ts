@@ -98,6 +98,7 @@ describe('Phase 0 routes', () => {
       '/api/orders/{id}/status',
       '/api/payments/webhook',
       '/api/riders/{id}/location',
+      '/api/riders/{id}/offers',
       '/health',
       '/ready',
     ]);
