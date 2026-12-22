@@ -13,6 +13,7 @@ const logLevels = [
 export type LogLevel = (typeof logLevels)[number];
 
 export interface AppConfig {
+  dispatch: ReturnType<typeof dispatchConfig>;
   host: string;
   port: number;
   databaseUrl: string;
@@ -54,6 +55,27 @@ export function readWebhookSecret(value: string | undefined): string {
   if (!value?.trim())
     throw new ConfigError('PAYMENT_WEBHOOK_SECRET is required.');
   return value;
+}
+
+export function dispatchConfig(env: NodeJS.ProcessEnv) {
+  const enabled = env.DISPATCH_WORKER_ENABLED ?? 'false';
+  if (enabled !== 'false' && enabled !== 'true')
+    throw new ConfigError('DISPATCH_WORKER_ENABLED must be true or false.');
+  function integer(key: string, fallback: number, min: number, max: number) {
+    const raw = env[key] ?? String(fallback);
+    const value = Number(raw);
+    if (!/^[0-9]+$/.test(raw) || value < min || value > max)
+      throw new ConfigError(
+        key + ' must be an integer from ' + min + ' to ' + max + '.',
+      );
+    return value;
+  }
+  return {
+    enabled: enabled === 'true',
+    concurrency: integer('DISPATCH_WORKER_CONCURRENCY', 2, 1, 4),
+    pollMs: integer('DISPATCH_POLL_INTERVAL_MS', 250, 50, 5000),
+    radius: integer('DISPATCH_RADIUS_METERS', 3000, 1, 50000),
+  };
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv): AppConfig {
@@ -119,6 +141,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): AppConfig {
   }
 
   return {
+    dispatch: dispatchConfig(env),
     host,
     port,
     databaseUrl: readDatabaseUrl(env.DATABASE_URL),

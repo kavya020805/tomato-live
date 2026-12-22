@@ -7,6 +7,7 @@ const { DATABASE_URL } = testEnv;
 describe('loadConfig', () => {
   it('uses safe local defaults and allows deployment overrides', () => {
     expect(loadConfig(testEnv)).toEqual({
+      dispatch: { enabled: false, concurrency: 2, pollMs: 250, radius: 3000 },
       host: '127.0.0.1',
       port: 3000,
       databaseUrl: DATABASE_URL,
@@ -126,4 +127,15 @@ describe('loadConfig', () => {
       loadConfig({ ...testEnv, ENABLE_EVAL_ENDPOINTS: 'TRUE' }),
     ).toThrow(/^ENABLE_EVAL_ENDPOINTS must/);
   });
+});
+
+it.each([
+  ['DISPATCH_WORKER_ENABLED', '1'],
+  ['DISPATCH_WORKER_CONCURRENCY', '5'],
+  ['DISPATCH_WORKER_CONCURRENCY', '0'],
+  ['DISPATCH_RADIUS_METERS', '50001'],
+  ['DISPATCH_POLL_INTERVAL_MS', '49'],
+  ['DISPATCH_POLL_INTERVAL_MS', '1.5'],
+])('rejects invalid %s = %s', (key, value) => {
+  expect(() => loadConfig({ ...testEnv, [key]: value })).toThrow(ConfigError);
 });

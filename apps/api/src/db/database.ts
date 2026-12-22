@@ -25,6 +25,12 @@ export function openDatabase(
     options: '-c timezone=UTC',
   });
 
+  // A terminated backend can reject the transaction AND emit a separate
+  // client error while checked out. Keep a listener for the client's lifetime.
+  pool.on('connect', (client) => {
+    client.on('error', (err) => log.warn({ err }, 'Database connection lost'));
+  });
+
   // An idle connection can fail independently of any request.
   pool.on('error', (err) =>
     log.warn({ err }, 'Idle database connection failed'),
