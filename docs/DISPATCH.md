@@ -126,7 +126,7 @@ An in-run EXPLAIN ANALYZE took 3.519 ms, scanned 100 points through the GiST ind
 
 ## Capacity reuse on 22 December 2026
 
-Build `docker build -t tomato-live-api:smoke .` and run `pnpm reuse:bench` separately from CI. A new disposable PostGIS database and two production containers (two worker lanes each) use loopback HTTP. Each run creates an exclusive `.tools/phase5b-<uuid>/summary.json`. Only aggregate measurements are written. This Windows Docker Desktop run used Node 24.24.0, PostgreSQL 17 and PostGIS 3.7 on Linux amd64.
+Build `docker build -t tomato-live-api:smoke .` and run `pnpm reuse:bench` separately from CI. A new disposable PostGIS database and two production containers (two worker lanes each) use loopback HTTP. The original Phase 5B runs used `.tools/phase5b-<uuid>/summary.json`. The [Phase 5C rerun](RELIABILITY.md) writes a new timestamped directory. Only aggregate measurements are written. This Windows Docker Desktop run used Node 24.24.0, PostgreSQL 17 and PostGIS 3.7 on Linux amd64.
 
 The timer starts after startup and migration and covers evaluator provisioning, 300 individual checkouts, signed payments, restaurant transitions, moving locations, polling, acceptance, pickup and delivery. Ten restaurants and all riders share a reachable area. The 100 riders move around a circle with pings every five seconds. The harness uses up to 12 concurrent calls per batch. It picks up immediately after acceptance, holds all 200 slots until the remaining 100 requests have recorded misses, waits two seconds and then simulates up to 20 deliveries per wave at least one second apart. This deliberately compressed cadence measures slot reuse. Travel time and the full two-minute G2 simulator remain outside this test.
 
@@ -143,10 +143,12 @@ The timer starts after startup and migration and covers evaluator provisioning, 
 | Milliseconds                           |     p50 |      p95 |      p99 |
 | -------------------------------------- | ------: | -------: | -------: |
 | READY to first offer, all 300          |  990.97 |  9216.17 | 10133.15 |
-| First 200 slots                        |  746.97 |  1179.99 |  1192.72 |
-| 100 waiting for reuse                  | 6630.66 | 10085.95 | 10281.33 |
+| First offers on first-use slots (200)  |  746.97 |  1179.99 |  1192.72 |
+| First offers on reused slots (100)     | 6630.66 | 10085.95 | 10281.33 |
 | HTTP acceptance                        |   34.16 |    60.18 |    66.98 |
 | HTTP delivery through release response |   25.48 |    37.87 |    41.35 |
 | Slot resolution to next reservation    |  569.21 |  1391.32 |  1737.29 |
+
+Phase 5C corrected the labels above and preserved the Phase 5B values. The old `blocked` counted missed requests at full occupancy. `initiallyFeasible` subtracted that count from all orders. Neither identified the orders in the latency groups. The new `missedAtFullOccupancy` reports that snapshot separately. `firstOfferMs` measures attempt one from READY, split by physical slot history into `firstUseSlotFirstOfferMs` and `reusedSlotFirstOfferMs` (formerly `initialOfferMs` and `blockedOfferMs`). `reuseGapMs` uses every previous resolution to subsequent reservation on that slot. Each distribution includes its own sample count. Poll timing, contention and retry scheduling also affect these latencies.
 
 Nearest-rank percentiles use database timestamps for first offers and reuse gaps, and client elapsed time for HTTP. Reuse gaps include commit, demand, polling and contention. The two-second cap limits scheduled backoff only. This is a local observation with no controlled eight-second comparison. Database checks start from every order and inspect settlement, delivery events, request closure, offer state, counts per order and consecutive occupied intervals per rider and slot. The runner fails if any order remains incomplete. A first run delivered 300 orders but failed during Docker log collection. After increasing the log buffer, two independent runs passed in 24.038 and 23.020 seconds.

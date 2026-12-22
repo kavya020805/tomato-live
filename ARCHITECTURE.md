@@ -72,6 +72,10 @@ Migration `0006_dispatch` extends READY requests with scheduling and adds offer 
 
 `0007_assignments` keeps the offer as the sole record of slot occupancy. Acceptance sets `accepted_at` and copies that timestamp to the request’s `assigned_at`. This closes matching without advancing order version or changing payment. `invalidated_at` separately records READY cancellation, including after assignment. The due index covers only open requests. Pickup and delivery use the existing transition policy and append one event each. The [lock order and conversion sequence](docs/DISPATCH.md#assignment-conversion) apply across processes.
 
+## Phase 5C reliability review
+
+The [transaction and invariant audit](docs/RELIABILITY.md) covers migrations 0001–0007. During shutdown, the API lets active responses finish, then sweeps connections that became idle during the drain. Each process closes its own database pool. Transaction rollback and the durable request determine what a replacement worker can claim.
+
 ## Planned system
 
 ```mermaid

@@ -1,5 +1,9 @@
 # AI usage log
 
+## 22 December 2026 — Phase 5C
+
+Codex traced the transaction paths and schema, tested independent pools and production containers, and reproduced delayed HTTP shutdown with an active keep-alive request. It added a drain regression and fix, corrected reuse classifications and wrote the seeded workload, fault checks and read-only reconciliation. A diagnostic run identified pool acquisition failures with seven concurrent integration files. The default now runs two files together with unchanged races and timeouts. Review the [local evidence and limits](RELIABILITY.md) before using these results in the walkthrough.
+
 ## 22 December 2026 — Phase 5B
 
 Codex inspected the Phase 5A constraints on PostgreSQL, implemented conversion, lifecycle access and release, and added real lock, rollback and HTTP tests. A test initially woke an unrelated pending deadline. Restricting its artificial wake-up to missed requests isolated capacity reuse. The first benchmark log collection failed after the database audit. The runner now allows a larger Docker output buffer and retains separate sanitized results. Review active retry semantics and the [measured retry policy](DISPATCH.md#capacity-reuse-on-22-december-2026) with the evaluator.

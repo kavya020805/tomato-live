@@ -4,6 +4,19 @@ Start the database, run the migration and start the API using the [README comman
 
 Seed demo accounts and log in as a customer. Call `/api/auth/me` and read the same UUID on `/api/actors/:id`. Try the same read for a rider, then repeat with an admin token to demonstrate the route's explicit admin grant. Enable the evaluator in an isolated environment, run the 410-actor example and use one returned token to call `/api/auth/me`. [PowerShell examples](../README.md#test-logins).
 
+## Phase 5C reliability questions
+
+1. **What can a green API test miss?** Sequential calls never force two workers to see the same last slot. Hold a profile lock, observe the waiters, then count durable winners and due losers.
+2. **Why use database constraints?** Every API and worker shares the same unique indexes and capacity reference. A conflicting insert must wait or fail even across processes.
+3. **How does lock order help?** A worker and a canceller both take the order before the request. Neither holds the request while waiting for the other to release that order.
+4. **What survives worker death?** PostgreSQL rolls back an uncommitted claim on disconnect. A committed offer keeps its scheduled deadline. Check durable state after an ambiguous commit.
+5. **Can 100 successes mean one assignment?** Yes. Active retries acknowledge the same conversion. Count accepted rows per order.
+6. **Why reconstruct slot history?** Two overlapping assignments can both finish before the last sample. Compare intervals up to actual resolution, allowing equality at handoff.
+7. **What if acceptance waited on a lock?** The first conversion samples database time after the wait. Equality with expiry fails. An active retry can acknowledge the existing assignment later.
+8. **Where does full-capacity work go?** The request stays open with a future due time. Delivery releases a slot. A later claim can reuse it. The delay cap bounds scheduling, not total waiting.
+9. **What happens to a paid cancellation?** Preserve the receipt and mark refund review, including when settlement arrives late. A READY cancellation also invalidates dispatch and releases occupancy.
+10. **What can we claim?** The [audit](RELIABILITY.md) measured specific local races, process failures and two finite workloads. Production throughput, failover and starvation under continuous overload remain unverified.
+
 ## Phase 1 interview questions
 
 1. **How do authentication and authorization differ?** Authentication establishes the current actor from verified claims and a database lookup. Authorization evaluates whether that actor can perform the requested action on the resource.

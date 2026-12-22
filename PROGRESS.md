@@ -1,5 +1,12 @@
 # Project progress
 
+## Phase 5C · 22 December 2026 IST
+
+- [Independent reliability audit](docs/RELIABILITY.md) of `178db65`. A real keep-alive response completed during shutdown but the process remained alive after 60 seconds. A focused socket test failed before the fix and passed after draining newly idle connections. No business route, schema, timeout or pool change.
+- Docker recovery passed an active SIGTERM, idle backend termination, forced worker death during a claim, three clean restarts and persisted delivery. Seeds 51 and 73 each reconciled 300 paid orders, 280 deliveries, 20 paid cancellations, five expiries and zero violations. The separate reuse rerun completed 300 deliveries in 32.051 s. The first harness launch failed before measurement. A shorter timestamped Docker name worked. Original evidence preserved.
+- Node 24.24.0 and pnpm 10.34.10 passed `pnpm check` including build and `pnpm test:integration`. **130 unit and 171 PostgreSQL/PostGIS tests passed** without skips. Seven simultaneous test files intermittently produced HTTP 500s in shared payment and acceptance races. A diagnostic run identified 25 acquisition timeouts during acceptance. Payment cause unresolved. Scheduling two files at once passed all races with original concurrency, timeouts and assertions. See [overload evidence](docs/RELIABILITY.md#measurement-limits).
+- Both Compose validations, Docker image build, signed HTTP smoke with outage and restart, 200-slot burst with 100 queued, dependency audit and staged Gitleaks checks passed. No external deployment. [Hosted verification](https://github.com/kavya020805/tomato-live/actions/workflows/ci.yml) runs on push. Realtime tracking remains open.
+
 ## Phase 5B complete locally · 22 December 2026 IST
 
 - Migration `0007_assignments` retains both live unique keys. The [acceptance API](docs/API_CONTRACT.md#offer-acceptance) converts one pending row in place, stops matching and leaves the paid READY lifecycle unchanged. Active riders can read, pick up and deliver their assigned orders. READY cancellation retains acceptance, payment and refund review.

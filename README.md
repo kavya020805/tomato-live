@@ -73,6 +73,8 @@ Run `pnpm db:migrate`, then `pnpm dev` and `pnpm worker` in separate terminals. 
 
 Build `docker build -t tomato-live-api:smoke .` before `pnpm payment:smoke` (signed checkout through real expiry), `pnpm dispatch:bench` (isolated two-process burst) or `pnpm reuse:bench` (300 HTTP deliveries with simulated timing). See [dispatch design and measurements](docs/DISPATCH.md).
 
+For the [Phase 5C reliability audit](docs/RELIABILITY.md), use the same image and run `pnpm reliability 51`, `pnpm reliability 73` and `pnpm reliability recovery` separately. These opt-in commands create fresh local Docker resources, reconcile PostgreSQL state and save aggregate evidence under ignored `.tools/` directories.
+
 ### API container
 
 For a managed container or VPS with persistent PostgreSQL, see the [deployment runbook](docs/DEPLOYMENT.md).
