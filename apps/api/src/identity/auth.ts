@@ -63,7 +63,7 @@ function validClaims(value: object): value is Claims {
   );
 }
 
-function unauthorized(reply: FastifyReply) {
+export function unauthorized(reply: FastifyReply) {
   reply.header('www-authenticate', 'Bearer');
   return sendError(
     reply,

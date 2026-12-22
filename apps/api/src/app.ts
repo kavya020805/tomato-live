@@ -60,6 +60,16 @@ export function createApp(
   registerErrorHandlers(app);
 
   app.register(swagger, {
+    transformObject: (document) => {
+      if (!('openapiObject' in document)) return document.swaggerObject;
+      // Fastify Swagger marks every body required, even with a preValidation default.
+      const body =
+        document.openapiObject.paths?.[
+          '/api/riders/{id}/offers/{offerId}/accept'
+        ]?.post?.requestBody;
+      if (body && !('$ref' in body)) body.required = false;
+      return document.openapiObject;
+    },
     openapi: {
       info: {
         title: 'Tomato Live API',
