@@ -1,3 +1,4 @@
+import { Agent, get } from 'node:http';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../../src/app.ts';
 import { loadConfig } from '../../src/config.ts';
@@ -165,6 +166,38 @@ describe('Phase 0 routes', () => {
     const asset = await app.inject('/docs/static/swagger-ui-bundle.js');
     expect(asset.statusCode).toBe(200);
     expect(asset.headers['content-type']).toContain('javascript');
+  });
+
+  it('drains an in-flight response without waiting for the keep-alive client to disconnect', async () => {
+    const agent = new Agent({ keepAlive: true });
+    const gate = Promise.withResolvers<boolean>();
+    check.mockReturnValueOnce(gate.promise);
+    const url = await app.listen({ host: '127.0.0.1', port: 0 });
+    try {
+      const response = new Promise<string>((resolve, reject) => {
+        get(url + '/ready', { agent }, (res) => {
+          let body = '';
+          res.on('data', (chunk) => {
+            body += chunk;
+          });
+          res.on('end', () => resolve(body));
+          res.on('error', reject);
+        }).on('error', reject);
+      });
+      await vi.waitFor(() => expect(check).toHaveBeenCalledOnce());
+      const shutdown = app.close();
+      await vi.waitFor(() => expect(app.server.listening).toBe(false));
+      gate.resolve(true);
+      expect(JSON.parse(await response)).toEqual({ status: 'ready' });
+      await vi.waitFor(() =>
+        expect(Object.keys(agent.freeSockets)).toHaveLength(0),
+      );
+      await shutdown;
+      expect(close).toHaveBeenCalledOnce();
+    } finally {
+      gate.resolve(true);
+      agent.destroy();
+    }
   });
 
   it('closes the database once when the application shuts down', async () => {

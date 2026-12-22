@@ -54,6 +54,15 @@ export function createApp(
   app.addHook('onRequest', async (request, reply) => {
     reply.header('x-request-id', request.id);
   });
+  // server.close() sweeps sockets already idle at shutdown. A response in
+  // flight can become idle later, with a long-lived keep-alive client.
+  let draining = false;
+  app.addHook('preClose', async () => {
+    draining = true;
+  });
+  app.addHook('onResponse', async () => {
+    if (draining) setImmediate(() => app.server.closeIdleConnections());
+  });
   app.addHook('onClose', async () => {
     await database.close();
   });
