@@ -13,6 +13,7 @@
     "start": "node --env-file-if-exists=.env apps/api/dist/server.js",
     "db:migrate": "node --env-file-if-exists=.env apps/api/src/db/migrate.ts",
     "payment:smoke": "node apps/api/scripts/payment-smoke.ts",
+    "dispatch:bench": "node apps/api/scripts/dispatch-bench.ts",
     "location:bench": "node apps/api/scripts/location-bench.ts",
     "payment:simulate": "node --env-file-if-exists=.env apps/api/scripts/payment.ts",
     "seed:demo": "node --env-file-if-exists=.env apps/api/src/identity/seed-demo.ts",
