@@ -57,6 +57,7 @@ export interface OrderTables {
     created_at: Date;
     next_attempt_at: Generated<Date>;
     misses: Generated<number>;
+    assigned_at: Generated<Date | null>;
     invalidated_at: Date | null;
   };
 }

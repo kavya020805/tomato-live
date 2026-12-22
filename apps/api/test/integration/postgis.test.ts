@@ -82,6 +82,11 @@ describe('PostgreSQL 17 and PostGIS', () => {
           status: 'Success',
         },
         { migrationName: '0006_dispatch', direction: 'Up', status: 'Success' },
+        {
+          migrationName: '0007_assignments',
+          direction: 'Up',
+          status: 'Success',
+        },
       ]);
       const installed = await sql<{ version: string; server: string }>`
         SELECT postgis_lib_version() AS version, current_setting('server_version') AS server
