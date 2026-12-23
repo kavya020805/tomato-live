@@ -1,5 +1,13 @@
 # Project progress
 
+## Phase 7B verified locally · 23 December 2026 IST
+
+- M7 implemented. [Groq verification and data boundary](docs/SUPPORT.md#hosted-verification) cover real hosted tool choice, a separately validated claim plan and local rendering. One synthetic order at four stages produced four `AI_ASSISTED` responses with `openai/gpt-oss-120b`. Eight external requests consumed 2,976 reported tokens. Inference ranged from 881 to 1,264 ms. The collection paraphrase selected the timeline. The 20B alternative and Hinglish accuracy were not tested live.
+- Pinned Node 24.24.0 and pnpm 10.34.10 passed `pnpm check` including production build and `pnpm test:integration`. All **252 unit and 198 PostgreSQL/PostGIS tests** passed without skips, including the previous 392. The first full integration run passed 196 tests. Adding final database loss and JWT expiry checks brought the rerun to 198. All 410 evaluator tokens verified. No migration or dependency added.
+- Offline protocol fixtures exercised invalid output, quota, recovery, cancellation and shutdown. A blocked local provider left all ten API pool connections available simultaneously. Unrelated checkout, signed payment, GPS and live tracking succeeded while waiting. Refreshed answers reflected payment, assignment, GPS loss and recovery, cancellation and delivery. Revoked or expired authorization and unavailable evidence returned HTTP errors.
+- Both Compose validations, Docker production build and signed HTTP smoke passed, including replay, expiry, outage recovery, assignment restart, delivery and capacity reuse. The image runtime check found no local environment file or configured Groq key. Dependency audit found no known vulnerabilities. Redacted Gitleaks checks cover staged and outgoing work. Local environment and verification logs remain ignored. [Hosted CI](https://github.com/kavya020805/tomato-live/actions/workflows/ci.yml) runs on push with offline fixtures. No deployment.
+- Evaluator fields and delay thresholds remain provisional. The vocabulary filter intentionally routes some safe questions locally. Admission and cooldown are process-local. See the [walkthrough](docs/WALKTHROUGH.md#phase-7b-hosted-support-questions).
+
 ## Phase 7A verified locally · 23 December 2026 IST
 
 - [Support evidence and operations review](docs/SUPPORT.md) add the owning customer's `POST /api/support/ask` and ADMIN `GET /api/admin/delays`. Six deterministic tools share one authorized snapshot. No migration, new dependency or provider call. M7 still requires real hosted tool selection, output validation and verified failure fallback in Phase 7B. Payloads, names, delay codes and thresholds remain provisional.

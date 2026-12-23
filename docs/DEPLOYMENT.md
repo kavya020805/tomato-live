@@ -16,6 +16,20 @@ Run one always-on Linux amd64 API container behind a public HTTPS endpoint, with
 
 Use a password manager or `openssl rand -base64 32 | tr '+/' '-_' | tr -d '=\n'` in a private shell to generate signing material, capturing the result directly into protected settings. Generate separate keys and a database password. Keep secrets out of build args, VCS, shell history, shared logs and chat. On a VPS, use an owner-readable environment file outside the checkout (`chmod 600`), or a secret manager. Restrict Docker access and use `docker compose config --quiet` for validation because full config output contains credentials.
 
+## Optional hosted support
+
+Keep `SUPPORT_AI_ENABLED=false` until the [data boundary and verification](SUPPORT.md#hosted-inference) are acceptable. Enable with the exact string `true` and inject `GROQ_API_KEY` at API runtime only. The production Compose service forwards these settings. The Docker context excludes environment files. Never provide the key to the image build, CI or a standalone worker. Permit outbound HTTPS to `api.groq.com`. Rotate the key by replacing protected runtime settings and recreating the API.
+
+| Setting                  | Default               | Allowed                                               |
+| ------------------------ | --------------------- | ----------------------------------------------------- |
+| `GROQ_MODEL`             | `openai/gpt-oss-120b` | Default or `openai/gpt-oss-20b`                       |
+| `SUPPORT_AI_DEADLINE_MS` | 7000                  | 500–15000 for both rounds combined                    |
+| `SUPPORT_AI_CONCURRENCY` | 4                     | 1–32 workflows per API process                        |
+| `SUPPORT_AI_MAX_TOKENS`  | 512                   | 128–1024 completion tokens per round                  |
+| `SUPPORT_AI_COOLDOWN_MS` | 15000                 | 1000–120000, extended for retry guidance up to 120000 |
+
+Invalid enabled settings cause a sanitized startup warning and local answers. Readiness depends on PostgreSQL. No startup provider probe runs. Watch the structured `support.outcome`, request counts, elapsed time and reported token totals. A sustained authentication failure calls for verification of protected settings. Disable hosted use and recreate the API to roll back without a migration. Allow time for the inference deadline and final SQL read in the reverse proxy. Multiple API processes multiply the concurrency allowance.
+
 ## PostgreSQL and rollout order
 
 1. Provision PostgreSQL 17 with persistent storage. Verify `SHOW server_version;` and `SELECT postgis_lib_version();` against the target database. The server must have PostGIS packages available. Have the database administrator install `CREATE EXTENSION IF NOT EXISTS postgis;` if the migration role lacks extension privileges. The migration role needs schema/table DDL, and the runtime role needs application DML and access to required sequences and PostGIS functions. Use separate roles where supported, including privileges for newly migrated objects.

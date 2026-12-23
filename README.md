@@ -2,6 +2,8 @@
 
 Tomato Live is an order dispatch and live delivery tracking backend for a single city. The Fastify API provides health probes, Swagger, account login, protected identity reads, evaluator provisioning, signed payments, an authenticated order lifecycle and customer SSE tracking backed by PostgreSQL and PostGIS. See the [architecture](ARCHITECTURE.md) and [assessment requirements](docs/REQUIREMENTS.md).
 
+Support answers use the local renderer by default. For hosted tool selection, set `SUPPORT_AI_ENABLED=true` and supply `GROQ_API_KEY` in the ignored local environment or protected runtime settings. The default model is `openai/gpt-oss-120b`. Review [which data leaves the API](docs/SUPPORT.md#hosted-inference) before enabling it. CI uses offline fixtures.
+
 ## Local setup
 
 Use Node.js `24.24.0` from `.node-version`, pnpm `10.34.10` from `package.json`, and Docker with Linux containers and Compose. On a machine with several Node installations, select the pinned version in your current shell. Corepack can run the pinned pnpm without installing a global shim.
@@ -57,19 +59,20 @@ The Compose database user and password initialize a fresh volume. Changing them 
 
 Use `pnpm` directly when the pinned version is active, or prefix it with `corepack`.
 
-| Command                 | Purpose                                                  |
-| ----------------------- | -------------------------------------------------------- |
-| `pnpm dev`              | Start the API and restart it on code changes             |
-| `pnpm db:migrate`       | Apply pending database migrations                        |
-| `pnpm seed:demo`        | Explicitly create four local demo accounts               |
-| `pnpm build`            | Compile API and migration entry points into `dist`       |
-| `pnpm start`            | Run the compiled API                                     |
-| `pnpm lint`             | Run ESLint                                               |
-| `pnpm format:check`     | Check Prettier formatting                                |
-| `pnpm typecheck`        | Type-check source and tests                              |
-| `pnpm test`             | Run the Docker-independent unit suite                    |
-| `pnpm test:integration` | Run the real PostgreSQL and PostGIS Testcontainers suite |
-| `pnpm check`            | Run format, lint, type, unit and build checks            |
+| Command                 | Purpose                                                                                  |
+| ----------------------- | ---------------------------------------------------------------------------------------- |
+| `pnpm dev`              | Start the API and restart it on code changes                                             |
+| `pnpm db:migrate`       | Apply pending database migrations                                                        |
+| `pnpm seed:demo`        | Explicitly create four local demo accounts                                               |
+| `pnpm build`            | Compile API and migration entry points into `dist`                                       |
+| `pnpm start`            | Run the compiled API                                                                     |
+| `pnpm lint`             | Run ESLint                                                                               |
+| `pnpm format:check`     | Check Prettier formatting                                                                |
+| `pnpm typecheck`        | Type-check source and tests                                                              |
+| `pnpm test`             | Run the Docker-independent unit suite                                                    |
+| `pnpm support:live`     | Opt in to four synthetic [Groq checks](docs/SUPPORT.md#hosted-verification) using Docker |
+| `pnpm test:integration` | Run the real PostgreSQL and PostGIS Testcontainers suite                                 |
+| `pnpm check`            | Run format, lint, type, unit and build checks                                            |
 
 ### Dispatch
 
@@ -134,19 +137,19 @@ To exercise the whole flow in isolation, run `docker build -t tomato-live-api:sm
 
 ## Completion matrix
 
-| Area                                                                   | Status                                                          |
-| ---------------------------------------------------------------------- | --------------------------------------------------------------- |
-| Workspace, API probes, OpenAPI, PostGIS, migrations, containers and CI | Phase 0                                                         |
-| M1 authentication, role/ownership guards and identity route validation | Phase 1. Phase 2 applies these controls to orders.              |
-| Evaluation actor provisioning                                          | Phase 1                                                         |
-| M2 order state and idempotency                                         | Phase 5B. Authorized through delivery and cancellation.         |
-| M3 geospatial rider availability                                       | Phase 4. GPS ingestion, freshness and indexed candidate search. |
-| M4 durable dispatch and offers                                         | Phase 5B. Reservations, rotation, acceptance and release.       |
-| M5 authenticated SSE tracking and ETA                                  | Phase 6B. [Live ETA with heuristic bounds](docs/ETA.md).        |
-| M6 signed payment webhooks                                             | Phase 3. Signed settlement, replay rejection and refund review. |
-| M7 grounded AI support                                                 | Phase 7A deterministic support. Hosted calls remain for 7B.     |
-| G1 dispatch race tests and G2 simulator                                | G1 tested through delivery and slot reuse. G2 remains planned.  |
-| Bonuses, operations dashboard and actor workflows                      | Planned                                                         |
+| Area                                                                   | Status                                                                     |
+| ---------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| Workspace, API probes, OpenAPI, PostGIS, migrations, containers and CI | Phase 0                                                                    |
+| M1 authentication, role/ownership guards and identity route validation | Phase 1. Phase 2 applies these controls to orders.                         |
+| Evaluation actor provisioning                                          | Phase 1                                                                    |
+| M2 order state and idempotency                                         | Phase 5B. Authorized through delivery and cancellation.                    |
+| M3 geospatial rider availability                                       | Phase 4. GPS ingestion, freshness and indexed candidate search.            |
+| M4 durable dispatch and offers                                         | Phase 5B. Reservations, rotation, acceptance and release.                  |
+| M5 authenticated SSE tracking and ETA                                  | Phase 6B. [Live ETA with heuristic bounds](docs/ETA.md).                   |
+| M6 signed payment webhooks                                             | Phase 3. Signed settlement, replay rejection and refund review.            |
+| M7 grounded AI support                                                 | Implemented and [verified with Groq](docs/SUPPORT.md#hosted-verification). |
+| G1 dispatch race tests and G2 simulator                                | G1 tested through delivery and slot reuse. G2 remains planned.             |
+| Bonuses, operations dashboard and actor workflows                      | Planned                                                                    |
 
 ### Test logins
 

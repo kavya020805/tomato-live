@@ -104,7 +104,7 @@ flowchart LR
     Clients -->|HTTP and SSE| API
     Evaluator -->|Documented HTTP routes| API
     Payments -->|Signed webhooks| API
-    API -->|Authorized support tool calls| AI
+    API -->|Tool definitions and compact results| AI
     API <-->|Queries, transactions and event notifications| DB
     Worker <-->|Queue claims and dispatch transactions| DB
 ```
@@ -121,7 +121,25 @@ The API and worker have separate entry points and share domain modules. Both can
 
 ### Support
 
-Phase 7B will add hosted tool selection after authorization. Provider choices must pass through the bound registry and server-validated presentation. On timeout, invalid output or outage the existing deterministic renderer can answer using the same snapshot. Full M7 verification remains open.
+Phase 7B completes M7 with [Groq local function calling](docs/SUPPORT.md#hosted-inference). Both rounds share one process-local admission slot and one deadline. The provider receives compact facts after tool validation. A fresh authorized SQL statement supplies all values for the response, including fallback after an attempted call. The worker, operations view and readiness checks have no dependency on inference.
+
+```mermaid
+flowchart TD
+    Q[Active customer and owned order] --> S[Read evidence and release pool slot]
+    S -->|Local only or busy| D[Deterministic intent]
+    S -->|Sanitized question and definitions| G[Groq selects functions]
+    G --> T[Validate calls and run bound tools]
+    T -->|Compact results with call IDs| P[Groq selects intent and claims]
+    P --> V[Validate claims against executed tools]
+    V --> R[Recheck authorization and refresh evidence]
+    G -->|Failure| R
+    T -->|Invalid| R
+    P -->|Failure| R
+    R -->|No valid plan| D
+    R -->|Valid plan| A[Render current facts]
+    R -->|Access lost or read failed| E[HTTP error]
+    D --> A
+```
 
 ### Trade-offs
 

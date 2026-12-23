@@ -1,5 +1,9 @@
 # AI usage log
 
+## 23 December 2026 — Phase 7B
+
+Codex assisted with the Groq adapter, response validation, operational controls, synthetic verification command, tests and documentation. Development included checking the official Groq documentation and running offline protocol and database tests. The opt-in hosted check used synthetic orders and eight provider requests. No provider credentials belong in this log. [Runtime behavior and measured results](SUPPORT.md#hosted-inference) are documented separately.
+
 ## 23 December 2026 — Phase 7A
 
 Codex implemented and tested authorized evidence tools, deterministic question handling, delay policy and admin review. Development used synthetic actors and isolated PostgreSQL and HTTP fixtures, including deliberately aged timestamps. The running service makes no model requests. [Support verification](SUPPORT.md) covers the deterministic path. Hosted tool calling and provider failure tests remain for Phase 7B.

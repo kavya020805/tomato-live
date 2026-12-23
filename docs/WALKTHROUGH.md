@@ -17,6 +17,19 @@ Seed demo accounts and log in as a customer. Call `/api/auth/me` and read the sa
 9. **Why does shutdown need explicit SSE cleanup?** An SSE request remains an active HTTP response even when it sends nothing for seconds. The API closes tracking streams before draining ordinary responses and the pool.
 10. **Where does ETA go?** The current snapshot includes ETA, and meaningful changes arrive as `eta` events. Terminal events carry zero at actual delivery or unavailable on cancellation.
 
+## Phase 7B hosted support questions
+
+1. **What makes this real function calling?** Groq sees the registered definitions, chooses a function and supplies its call ID. The API executes that function and sends its compact result back under the same ID. The second round selects an intent and claim categories.
+2. **Who controls the facts?** The model can interpret “Has someone collected my food yet?” as a timeline question. Only recorded milestones establish pickup. The API formats dates, estimates and status from verified evidence.
+3. **How does a call reach local code?** Validate the entire batch, match names against the six definitions, require empty JSON objects and dispatch through `bindTools`. Duplicate names share one result per snapshot. The provider cannot invoke a URL or submit SQL.
+4. **How are customers isolated?** JWT verification, stored activity and role checks precede an owner-scoped join. The model receives neither an order selector nor an actor selector. A foreign order yields 404 before any inference.
+5. **How do you stop invented claims?** A plan must contain an allowed intent and supported claim names. The application checks each against actual executed tools and rejects extra fields. Even a false premise about delivery cannot override current status.
+6. **Why keep local support?** Sensitive questions, outages and busy periods still need useful answers. The Phase 7A resolver and the same factual renderer produce `DETERMINISTIC` answers without another external attempt.
+7. **What happens on 429?** The workflow stops. A process-local cooldown respects longer retry guidance up to two minutes. Other customers get local support during that interval. Ordinary routes remain available.
+8. **Why release PostgreSQL first?** A provider can wait seconds. The loopback test held round two open while all ten pool slots were simultaneously available to other transactions. Tracking and writes also worked before inference resumed.
+9. **What if delivery occurs during inference?** A fresh authorized read supplies the final status and `as_of`. Terminal rendering replaces travel estimates with recorded delivery. Revoked credentials or failed SQL reads return errors.
+10. **How can you prove it worked?** See the [four hosted traces](SUPPORT.md#hosted-verification) or run `corepack pnpm support:live` with Docker and explicit provider configuration. Compare selected tools and validated claims with the public tool list and synthetic answer. CI simulates the protocol without credentials.
+
 ## Phase 7A support questions
 
 1. **Why tools?** They expose named, typed facts with a record of the reads behind each answer.
@@ -28,7 +41,7 @@ Seed demo accounts and log in as a customer. Call `/api/auth/me` and read the sa
 7. **Why one snapshot?** Assignment, location and history can change between queries. One PostgreSQL statement sees one committed view at one calculation time.
 8. **Why keep deterministic answers?** They cover common questions without a provider and form a testable fallback during outages.
 9. **How does operations see the same result?** The admin route applies the same classifier to a bounded window, filters matches and reports page counts.
-10. **Where will external AI fit?** After SQL releases its connection, Phase 7B can let a provider select registered tools with empty arguments. The service must validate structured claims and fall back on invalid output or failure.
+10. **Where does external AI fit?** The hosted path starts after the evidence query releases its connection. The local renderer also handles provider failures.
 
 ## Phase 6B ETA questions
 
@@ -135,7 +148,7 @@ Create an order through Swagger or with the [API examples](API_CONTRACT.md#imple
 6. **Why lock transitions?** The decision depends on the current order and payment row. A contender waits and evaluates the new committed state, so duplicate or contradictory events cannot both commit.
 7. **How does the READY handoff survive downtime?** It is a PostgreSQL row committed with the READY update and event. A restarted worker can find it and recheck eligibility under the order lock.
 8. **How does failed payment block acceptance?** The policy requires `SUCCEEDED` under lock on both restaurant steps. Pending or failed payment returns `PAYMENT_REQUIRED` without a state or event change.
-9. **What can future AI support learn from history?** Authorized event history supplies the observed state sequence, timestamps and recorded cancellation reason for grounded answers. The sequence also identifies the last committed milestone.
+9. **What can support learn from history?** Authorized event history identifies the last committed milestone. The provider can see milestone names. Cancellation text stays private.
 10. **What does rollback protect?** A failed write discards related changes in the same transaction. A failed initial event releases the creation key, and a failed dispatch insert restores ACCEPTED with no READY event.
 
 ## Questions to practice

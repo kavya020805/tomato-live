@@ -2,7 +2,7 @@
 
 ## Official routes
 
-Order creation, reads, transitions and tracking, the signed payment webhook, rider location, offer retrieval and acceptance, evaluation provisioning and Swagger UI are implemented. Support is deterministic in Phase 7A. [Evaluator hook examples](REQUIREMENTS.md#evaluator-hooks) preserve the documented requests and responses.
+Order creation, reads, transitions and tracking, the signed payment webhook, rider location, offer retrieval and acceptance, evaluation provisioning and Swagger UI are implemented. Support accepts the same request in both local and hosted modes. [Evaluator hook examples](REQUIREMENTS.md#evaluator-hooks) preserve the documented requests and responses.
 
 | Method | Path                                     | Official details                                                                                                                                                            |
 | ------ | ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -24,7 +24,9 @@ The probe routes and `/docs/json` are listed in the [README](../README.md#curren
 
 `POST /api/support/ask` accepts exactly `{"order_id":"<uuid>","question":"Where is my order?"}` from the owning CUSTOMER. No query keys, message alias, identity, role, status or tool arguments. Supply a 36-character hyphenated UUID and 1–500 Unicode code points including at least one non-whitespace character in at most 4096 bytes of UTF-8 JSON.
 
-200 returns `order_id`, plain text `answer`, stored `status`, `intent`, tracking-shaped `eta`, `delay` with `code` and nullable boolean `is_delayed`, `mode: "DETERMINISTIC"`, ordered `tools_used` and ISO `as_of`. The ETA omits shared-work diagnostics by returning a null reason for multiple assignments. Timing fields remain heuristic. See [policy and tool schemas](SUPPORT.md).
+200 returns `order_id`, plain text `answer`, stored `status`, `intent`, tracking-shaped `eta`, `delay` with `code` and nullable boolean `is_delayed`, `mode` (`AI_ASSISTED` or `DETERMINISTIC`), ordered `tools_used` and ISO `as_of`. The ETA omits shared-work diagnostics by returning a null reason for multiple assignments. Timing fields remain heuristic. See [policy and tool schemas](SUPPORT.md).
+
+Only two completed provider rounds with validated function calls and an evidence-backed plan qualify as `AI_ASSISTED`. For example, “Has someone collected my food yet?” can select `get_order_timeline` and produce “Your order is ready. We are looking for a rider. Pickup has not been recorded.” The `tools_used` list includes the selected tools followed by any further local reads, once per name in first-use order. The server also checks status, ETA and classification for the response fields. Local routing and provider failures return `DETERMINISTIC`. After an external attempt, `as_of` identifies the final authorized snapshot. Loss of access or database failure still produces an HTTP error.
 
 `GET /api/admin/delays` is an additional ADMIN route. Optional query keys are `limit` (1–50, default 20), `after` (exclusive order UUID), `stage` (ETA stage), `code` (classification) and `scope` (`active` or `terminal`). The response contains `items`, `page_counts` (code and count), nullable `as_of` and `next_after`. Each item contains `order_id`, `status`, `stage`, `code`, `is_delayed`, `observed_seconds`, `threshold_seconds`, `quality`, `eta_available` and `action`. Continue with the returned cursor even for empty pages until it is null. Keep filters unchanged.
 

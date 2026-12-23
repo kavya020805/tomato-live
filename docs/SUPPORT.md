@@ -1,6 +1,6 @@
 # Order support and delay review
 
-Phase 7A runs without an AI service. M7 still requires verified hosted tool calling in Phase 7B. The [provisional HTTP contract](API_CONTRACT.md#support-and-delay-review-provisional) and Swagger UI at `/docs` describe both routes.
+Phase 7B completes M7. The owning customer can use hosted tool selection with deterministic fallback. Operations review always runs locally. The [provisional HTTP contract](API_CONTRACT.md#support-and-delay-review-provisional) and Swagger UI at `/docs` describe both routes.
 
 ## Execution and trust
 
@@ -58,15 +58,48 @@ Thresholds come from the [ETA configuration](../apps/api/src/eta/config.ts) and 
 
 The newest 100 offers are counted by indexed attempt order with one lookahead. Truncation makes the counts lower bounds. A pending offer must be unexpired. Expiry does not imply rejection. Retry counters cannot establish current eligibility. Historical expiries cannot supersede an active assignment. A missing reading has no receipt age. A stale reading cannot explain why updates stopped. Movement observations give no evidence of traffic, accidents or intent.
 
-## Operations and future provider
+## Operations
 
 `GET /api/admin/delays?scope=active&limit=20` requires an ADMIN token. Each read examines at most 100 UUID-ordered candidates with one lookahead. Filtering precedes the result limit. Follow `next_after` as `after` until null, including across empty windows. Each request sees a fresh snapshot so concurrent changes can alter later results. Page counts cover returned items only. No global count or persisted monitoring table is required.
 
 Observed seconds and threshold describe the primary condition (receipt age or stall time for telemetry codes). Quality is LIMITED for unknown or missing timing, HEURISTIC for thresholds, OBSERVED for recorded conditions. ETA availability means a current geographic estimate. Suggested actions are read-only hints. Refund review takes priority on flagged cancellations.
 
-Phase 7B must test a real provider with the authorized question and only the bound tool definitions. Keep model-selected calls inside the allowlist, bound time and calls, validate structured selections against the same status, classification, elapsed times and arrival bounds, and retain server-side rendering. Never give model text authority over identity, order choice, mutations or payments. On timeout, invalid selection or outage, use the deterministic path. No provider integration or outage claim is made here.
+## Hosted inference
 
-## Local verification
+The [architecture diagram](../ARCHITECTURE.md#support) shows the two rounds. The adapter uses native fetch against the fixed Groq chat completions endpoint and rejects redirects. Both [GPT-OSS models](https://console.groq.com/docs/tool-use) support local tools. Groq documents [strict structured responses](https://console.groq.com/docs/structured-outputs) separately from tool use. We keep them in separate requests with [low reasoning effort](https://console.groq.com/docs/reasoning). No SDK, plugin framework or database migration is needed.
+
+1. Authenticate, require CUSTOMER, read the owned order and release the connection. A conservative filter reconstructs a lowercase question from a small English and Romanized Hindi vocabulary. Unknown words, digits, most punctuation, non-ASCII letters or more than 240 characters keep the entire question local. This intentionally misses some safe paraphrases. The public limit remains 500 code points.
+2. Send only the filtered words, versioned instructions and the six registry definitions. Require a [local function call](https://console.groq.com/docs/tool-use/local-tool-calling). Validate the whole batch before execution. Accept one to six function calls with unique bounded IDs and empty JSON objects. Each argument string is at most 64 characters. Distinct IDs requesting the same tool share a result. The deployed prompt asks for the most relevant function. Multiple calls were exercised offline.
+3. Rebuild the assistant call metadata and attach one tool message per ID. Status contributes lifecycle and payment, timeline contributes milestone names, location contributes freshness, ETA contributes stage and an optional rounded range, dispatch contributes flags and a bounded expiry count, and delay contributes code, flag and observed seconds. No SQL row, raw customer text, application credential, actor or order ID, contact information, precise location, other assignment, slot, private operations field or cancellation narrative is included. The provider receives its own credential as transport authentication. Never send customer or competition data through the live verifier.
+4. Ask for a strict JSON plan without tools. For example, `{"intent":"DELAY_REASON","claims":["DELAY"]}`. The server narrows the schema to the executed tools and independently checks the response. STATUS and PAYMENT require the status tool. TIMELINE, LOCATION, ETA, DISPATCH and DELAY each require the corresponding tool above. The intent needs a compatible primary claim. Duplicate, empty, unknown or unsupported claims, extra keys, numerical assertions, prose and another tool loop fail validation. No field can specify a lifecycle state, delivery promise, cause, external action or mutation.
+5. After any attempted inference, run the authorized statement once more and recheck bearer expiry. Only the final snapshot supplies rendered values and `as_of`. Claims name categories, so a delivery supersedes an ETA and a cancellation suppresses travel text. A lost authorization or failed read takes the HTTP error path. A change committed after this statement belongs to the next read. No answer cache or further inference loop exists.
+
+The application renders all sentences. The model selects the relevant evidence and interpretation. The response lists unique tools in first-use order across both snapshots, including the mandatory response fields and stage-specific policy checks. Structured diagnostics separate model-selected names from this combined list. They include validated claim names, elapsed milliseconds, outcome, request and reported token counts. They exclude prompts, questions, headers, raw responses and provider exceptions.
+
+### Failure policy
+
+[Runtime settings](DEPLOYMENT.md#optional-hosted-support) default to local operation. Each admitted workflow takes one slot for at most two requests, no retries, with one seven-second abort timer and a 32 KiB streamed response limit per round. Shutdown aborts active calls. Busy or cooling APIs immediately use local support. Transport failures, timeouts and HTTP errors open a cooldown of 15 seconds by default. [Retry-After](https://console.groq.com/docs/rate-limits) can extend the cooldown to two minutes, including quota and throttling responses. Admission resumes automatically. Invalid JSON, unsupported plans and invalid calls fall back on that request. Only a validated two-round workflow yields `AI_ASSISTED`.
+
+The budget is local to one API instance. Replicas can exhaust a shared provider quota. Future application-wide rate limiting should coordinate provider capacity and per-customer admission. These controls are independent of database pools, tracking, dispatch, payments and readiness.
+
+## Hosted verification
+
+On 23 December 2026 IST, `corepack pnpm support:live` made eight real requests to `openai/gpt-oss-120b`. All four answers were `AI_ASSISTED`. The table reports the provider-selected function, validated claim, measured time over both rounds and summed provider token usage.
+
+| Question                                 | Tool and claim                  |   ms | Tokens | Customer answer                                                                                                                              |
+| ---------------------------------------- | ------------------------------- | ---: | -----: | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| Where is my order?                       | `get_order_status` → STATUS     | 1264 |    742 | Your order was placed. Payment is pending.                                                                                                   |
+| Why is my order delayed?                 | `classify_delay_reason` → DELAY |  946 |    731 | Your order is awaiting restaurant acceptance. It has been 1 minute and 35 seconds since payment. The estimated acceptance window has passed. |
+| How much longer should I expect to wait? | `get_delivery_eta` → ETA        |  985 |    725 | Your order has been accepted and is being prepared. Estimated arrival in 5 to 22 minutes.                                                    |
+| Has someone collected my food yet?       | `get_order_timeline` → TIMELINE |  881 |    778 | Your order is ready. We are looking for a rider. Pickup has not been recorded.                                                               |
+
+The last question resolves to UNKNOWN with the local keyword detector. The 2,976 tokens and timings describe one synthetic order at four points in its lifecycle. The script ages the isolated payment receipt by 95 seconds to demonstrate delay. These are functional checks. Production latency, quota headroom, general language accuracy, Hinglish quality and the 20B model remain unverified.
+
+To repeat locally, start Docker and configure the ignored `.env` with AI enabled and a valid Groq key. Run `corepack pnpm support:live`. It refuses CI, uses disposable PostGIS and generated actors, stops at the first failure, caps outgoing requests at eight, and has a two-minute watchdog. It reports only synthetic answers and sanitized diagnostics. No real provider calls occur in the automated suites.
+
+Offline tests use controlled HTTP responses and a loopback provider with two real rounds through the API. They force invalid output, HTTP failures, throttling, timeout, shutdown, actor revocation and state transitions. While round two was blocked, ten simultaneous transactions acquired ten distinct backend PIDs through the API's ten-slot pool. After releasing those test transactions, checkout, signed payment, tracking and GPS continued on that same API while inference remained blocked. A second question returned local support immediately.
+
+## Phase 7A local benchmark
 
 Build with `docker build -t tomato-live-api:smoke .`, then run `node apps/api/scripts/support-bench.ts` from the root with the pinned Node. The script uses the existing disposable Docker harness with loopback ports, two production APIs with embedded dispatch and a fresh PostGIS database. Each run writes an exclusive summary under the ignored `.tools` directory. Admin verification uses a locally issued test JWT for a persisted admin. Only the controlled delay fixture ages the successful payment timestamp.
 
