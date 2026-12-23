@@ -1,5 +1,13 @@
 # Project progress
 
+## Phase 7D · 23 December 2026 IST
+
+- [Production availability](https://github.com/kavya020805/tomato-live/actions/workflows/production-monitor.yml) checks at 07, 22, 37 and 52 minutes past each UTC hour, with manual dispatch, read-only permissions, bounded requests and a three-minute job timeout. It checks public redirects, both probes, Swagger and 16 OpenAPI operations, and fails with less than 24 hours of certificate life. Production serves `a0eb353`.
+- Windows Schannel curl 8.23 passed all six checks at 17:47 UTC. HTTP `/ready` returned 308 to HTTPS and HTTPS root returned 302 to `/docs`. Health, readiness, Swagger and OpenAPI returned 200 with the expected content. The trusted Let's Encrypt YE2 leaf matched IP SAN `13.200.89.70`, valid 23 December 16:16:50 to 30 December 08:16:49 UTC, with 158.49 hours remaining. The earlier browser warning's cause is unknown.
+- [Manual GitHub-hosted run](https://github.com/kavya020805/tomato-live/actions/runs/51398874062) passed at 17:49 UTC on Ubuntu 24.04. In check order, HTTP redirect, HTTPS root, health, readiness, Swagger and OpenAPI returned 308, 302, 200, 200, 200 and 200 in 483, 625, 736, 644, 634 and 1,070 ms respectively, each on the first attempt. The runner independently trusted the chain and confirmed the same IP SAN and issuer, with 158.46 hours remaining.
+- Pinned Node 24.24.0 and pnpm 10.34.10 passed `pnpm check` and all **259 unit tests**, including seven monitor fixtures. Actionlint and redacted Gitleaks checks passed. [Hosted CI](https://github.com/kavya020805/tomato-live/actions/runs/51398788073) passed PostgreSQL/PostGIS integration, build and the production-image signed payment smoke. Integration ran on hosted CI.
+- [Deployment runbook](docs/DEPLOYMENT.md#external-availability-monitoring) covers email routing, retirement after 31 January 2027, incident checks and future least-privilege grants. Email delivery remains to be verified by the recipient. Scheduled samples can be delayed or dropped. Backups and host-side TLS diagnostics rely on local files and journals. The host has no automatic failover.
+
 ## Phase 7C deployed · 23 December 2026 IST
 
 - [Public API](https://13.200.89.70) · [Swagger](https://13.200.89.70/docs) · [OpenAPI](https://13.200.89.70/docs/json) · [Health](https://13.200.89.70/health) · [Readiness](https://13.200.89.70/ready). The verified application revision is [`a0eb353181157645c44d3b9a1b31852c00b3ea33`](https://github.com/kavya020805/tomato-live/commit/a0eb353181157645c44d3b9a1b31852c00b3ea33). Host tooling and documentation follow separately. No application, schema, pool or timeout changes.

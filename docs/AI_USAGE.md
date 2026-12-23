@@ -1,5 +1,9 @@
 # AI usage log
 
+## 23 December 2026 — Phase 7D
+
+Codex compared the documented public contract and production proxy settings, built the read-only GitHub Actions monitor, and verified public responses using ordinary curl trust validation. Local fixtures exercised response and HTTP failures, timeouts, retries and the certificate lifetime threshold. Codex reviewed GitHub notification routing and the host's TLS, backup and migration privilege procedures. Production checks used only public GET requests.
+
 ## 23 December 2026 — Phase 7C
 
 Codex prepared release, backup, restore, TLS and smoke-test tooling, checked vendor documentation and operated the owner's existing Lightsail instance over verified SSH. The [public verification](../PROGRESS.md) used one synthetic order. Groq `openai/gpt-oss-120b` selected `get_order_status` for “Where is my order?” and completed a validated plan. The API returned `AI_ASSISTED` using two provider requests, 757 reported tokens and 707 ms of inference. Credentials stayed out of source, images and CI. No application or model changes.

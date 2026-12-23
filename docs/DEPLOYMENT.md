@@ -64,7 +64,30 @@ journalctl -u snap.certbot.renew.service -u tomato-tls.service -n 30
 openssl x509 -in /etc/letsencrypt/live/13.200.89.70/cert.pem -noout -dates -issuer -ext subjectAltName
 ```
 
-The snap timer checks twice daily. The hook validates configuration before reloading. The hourly TLS unit verifies the served chain and IP and fails if less than a day remains. Inspect `systemctl --failed` and the journal. No external alerts or automatic failover are configured.
+The snap timer checks twice daily. The hook validates configuration before reloading. The hourly TLS unit verifies the served chain and IP and fails if less than a day remains. Inspect `systemctl --failed` and the journal for renewal, reload and served-certificate failures. These host checks are journal-only. The external workflow also checks the served certificate and reports public reachability failures. Automatic failover is unavailable.
+
+### External availability monitoring
+
+[Production availability](https://github.com/kavya020805/tomato-live/actions/workflows/production-monitor.yml) probes the public IP from a standard GitHub-hosted Ubuntu runner at minutes 07, 22, 37 and 52 UTC. The job has a three-minute limit and one active run at a time. The read-only GET checks use curl's normal trust store, a four-second connection limit and an eight-second transfer limit. Selected transient transport errors get one retry after one second. HTTP status and content failures are reported on the first attempt. There are no production credentials, application writes or hosted AI calls.
+
+The job summary reports status, end-to-end latency for the final attempt, attempts, the trusted certificate's issuer and validity interval, remaining lifetime and overall result. The HTTP request to `/ready` must redirect with 308 to the same path over HTTPS. The HTTPS root must redirect with 302 to `/docs`. The workflow checks successful health, readiness, Swagger HTML and OpenAPI operations against the [API contract](API_CONTRACT.md). It requires a matching IP SAN and at least 24 hours of certificate life. Logs include only sanitized results.
+
+Run the same checks from the repository on Windows with the pinned Node version and a curl build that supports certificate details, such as Windows Schannel curl 8.23. Use GitHub CLI to dispatch the hosted check.
+
+```powershell
+node ops/monitor-production.ts
+gh workflow run production-monitor.yml --ref main
+```
+
+In the workflow's run list, open the new run and inspect its summary. If an independent browser reports a privacy warning, record the error code, time and client environment, then compare the Windows and hosted results. Leave certificate verification enabled. For a trust or expiry failure, inspect the host TLS unit, Certbot timer and renewal hook and compare the issued and publicly served certificate. If HTTP fails from both clients, check Nginx and host reachability. If only readiness fails, check PostgreSQL and the API's sanitized service logs. For a content or redirect failure, compare the failing check to the current production route and proxy configuration.
+
+#### Notifications and retirement
+
+1. Watch the repository and open [GitHub notification settings](https://github.com/settings/notifications). Under **System → Actions**, enable **Email** and confirm the destination under your notification routing settings. [Manage Actions notifications](https://docs.github.com/en/subscriptions-and-notifications/how-tos/managing-github-actions-notifications)
+2. With failures-only filtering temporarily off, dispatch a run from the account that should receive alerts. Check the inbox and spam folder for the matching run, then enable **Only notify for failed workflows** and save. Scheduled-run notifications go to the account associated with the schedule. Re-enabling a disabled workflow changes that account to the person who re-enabled it. [Scheduled-run notification routing](https://docs.github.com/en/actions/concepts/workflows-and-actions/notifications-for-workflow-runs)
+3. After 31 January 2027, if monitoring is no longer required, run `gh workflow disable production-monitor.yml` or select **Disable workflow** in the workflow's Actions menu. Confirm it shows as disabled and produces no new scheduled runs. Existing runs can finish. [Disable a workflow](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/disable-and-enable-workflows)
+
+Scheduled workflows are best effort and can be delayed, dropped or disabled after 60 days of inactivity on a public repository. Check run history for gaps, particularly if no run has appeared for two expected intervals. A passing sample does not guarantee continuous availability. These checks cover one hosted vantage point, public routes and readiness, with no end-to-end coverage of authenticated flows, dispatch, SSE, the AI provider or backups. [GitHub scheduling limits](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule)
 
 ### Scheduled backups and verification
 
@@ -72,12 +95,16 @@ The root-only [backup job](../ops/backup) runs daily at 01:15 UTC, retries failu
 
 ```sh
 systemctl start tomato-backup.service
+systemctl list-timers tomato-backup.timer
+systemctl --failed
 journalctl -u tomato-backup.service -n 5
 ls -lt /var/backups/tomato-live
 /opt/tomato-live/restore-check "$archiveFilename"
 ```
 
 Choose a filename from the listing. The [restore test](../ops/restore-check) creates a unique disposable database, restores with an error stop and five-minute limit, reports row counts and drops only the database it created. Preserve role definitions separately. Local dumps do not survive loss of the VPS.
+
+A nonzero backup exit appears in the service journal and triggers a retry. An absent or stale archive also needs investigation, even if the timer is enabled. Check for a successful archive and journal entry after the 01:15 UTC run and investigate if the newest verified archive is more than 26 hours old. Check free disk space, database health and the journal before retriggering the service. Confirm a new archive is published and periodically exercise a disposable restore. The automatic archive-directory check is shallower than a restore. There is no off-host copy, scheduled restore, backup-age alert or remote backup failure notification in the current setup.
 
 For an optional encrypted laptop copy, use a private directory outside the repository and a local GnuPG installation. From PowerShell 7.4+, choose a verified archive filename and the previously enrolled SSH identity. Enter the encryption passphrase only in GnuPG's secure prompt. Keep it separately. Verify the encrypted file before relying on it.
 
@@ -127,6 +154,14 @@ Invalid enabled settings cause a sanitized startup warning and local answers. Re
 5. Start the API and require both probes to return 200 before routing traffic. `/health` checks the process. `/ready` executes a PostgreSQL/PostGIS query and returns 503 during an outage or when PostGIS is missing. Startup is independent of database availability and recovers on subsequent requests. Readiness does not verify the application schema revision, so the migration gate is required. Send SIGTERM with at least 30 seconds for Fastify and the database pool to close.
 
 The pool allows 10 connections per process with a 2-second connection or checkout timeout, 10-second idle eviction, a 2-second server statement timeout and a 3-second client query timeout. Migrations use 60- and 61-second statement and query limits. Budget for old and new API replicas during rollout plus migrations, workers and administration. Use a direct endpoint initially. A pooler must be tested with the driver's startup parameters (`options` for UTC and `statement_timeout`), transactions and migration locking before adoption. Validate the two-second connection budget from the chosen hosting region. [Pool settings](https://node-postgres.com/apis/pool)
+
+### Runtime grants for future migrations
+
+On Lightsail, `ops/release` applies migrations as `tomato_owner`, then grants `tomato_api` `SELECT`, `INSERT` and `UPDATE` on an explicit table list before replacing the API. New tables do not enter that list automatically. The helper currently grants `USAGE` and `SELECT` on all sequences in `public`. When a migration needs a new sequence, review and narrow that grant to named sequences and the privileges actually used.
+
+For future batching, surge or rate-limiting migrations, inventory the tables, sequences and functions the API and worker will touch, including trigger side effects. Apply precise grants on the named objects in the reviewed host helper or a production grant step immediately after migration and before starting the new runtime. Grant `DELETE` only where an actual runtime cleanup operation needs it. Keep ownership and DDL with the migration role. Avoid blanket table grants, broad default privileges and elevated role membership. [PostgreSQL privilege reference](https://www.postgresql.org/docs/17/ddl-priv.html)
+
+Rehearse the rollout and rollback against a disposable database with production-equivalent roles and grants. Connect as the restricted runtime login and exercise each new read, write, sequence, trigger and worker path, including existing API behavior. Confirm unused privileges remain unavailable and the previous image can use the additive schema. A readiness pass alone does not verify new application privileges.
 
 ## Docker
 
