@@ -63,16 +63,45 @@ type CustomerOrderFields = Pick<
   'id' | 'total' | 'currency' | 'restaurant_id' | 'refund_required' | 'items'
 > & { created_at: Date; updated_at: Date };
 
-function stateQuery(keys: TrackingKey[], extra = sql``) {
+type AdminWindow = { after?: string };
+export const windowSize = 100;
+export const offerLimit = 100;
+interface SupportFields {
+  id: string;
+  refund_required: boolean;
+  receipt: Date | null;
+  dispatch: {
+    offers: number;
+    expired: number;
+    pending: boolean;
+    searching: boolean;
+    truncated: boolean;
+  };
+}
+
+function stateQuery<T = unknown>(
+  keys: TrackingKey[] | AdminWindow,
+  extra = sql``,
+  support = false,
+) {
+  const source = Array.isArray(keys)
+    ? sql`
+    FROM unnest(${keys.map((key) => key.orderId)}::uuid[], ${keys.map((key) => key.actorId)}::uuid[])
+      WITH ORDINALITY AS requested(order_id, actor_id, position)
+    LEFT JOIN actors customer ON customer.id = requested.actor_id AND customer.active AND customer.role = 'CUSTOMER'
+    LEFT JOIN orders o ON o.id = requested.order_id AND o.customer_id = customer.id`
+    : sql`FROM (SELECT * FROM orders
+        ${keys.after ? sql`WHERE id > ${keys.after}::uuid` : sql``}
+        ORDER BY id LIMIT ${windowSize + 1}) o`;
   // One MVCC snapshot for authorization, assignment, history and position.
   // Join even pending orders, but only join a rider through an active offer.
   return sql<
     {
       active: boolean;
       state: TrackingState | null;
-    } & Partial<CustomerOrderFields>
+    } & T
   >`
-    SELECT (customer.id IS NOT NULL) AS active,
+    SELECT ${Array.isArray(keys) ? sql`(customer.id IS NOT NULL)` : sql`true`} AS active,
       CASE WHEN o.id IS NOT NULL THEN jsonb_build_object(
         'version', o.version, 'status', o.status, 'payment_status', o.payment_status,
         'offer_id', f.offer_id, 'rider_id', f.rider_id,
@@ -87,7 +116,7 @@ function stateQuery(keys: TrackingKey[], extra = sql``) {
         'server_time', to_char(sample.now AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
         'eta_evidence', jsonb_build_object(
           'createdAt', o.created_at,
-          'paidAt', CASE WHEN o.status = 'PLACED' AND o.payment_status = 'SUCCEEDED'
+          'paidAt', CASE WHEN ${support ? sql`true` : sql`o.status = 'PLACED'`} AND o.payment_status = 'SUCCEEDED'
             THEN (SELECT processed_at FROM payment_events WHERE order_id = o.id) END,
           'assignedAt', f.accepted_at,
           'deliveryMeters', CASE WHEN o.status IN ('PLACED', 'ACCEPTED', 'READY')
@@ -112,11 +141,8 @@ function stateQuery(keys: TrackingKey[], extra = sql``) {
         ), '[]'::jsonb)
       ) END AS state
       ${extra}
-    FROM unnest(${keys.map((key) => key.orderId)}::uuid[], ${keys.map((key) => key.actorId)}::uuid[])
-      WITH ORDINALITY AS requested(order_id, actor_id, position)
+    ${source}
     CROSS JOIN (SELECT statement_timestamp() AS now) sample
-    LEFT JOIN actors customer ON customer.id = requested.actor_id AND customer.active AND customer.role = 'CUSTOMER'
-    LEFT JOIN orders o ON o.id = requested.order_id AND o.customer_id = customer.id
     LEFT JOIN dispatch_offers f ON f.order_id = o.id AND f.slot_limit IS NOT NULL
       AND f.state = 'ACCEPTED' AND f.accepted_at IS NOT NULL
       AND o.status IN ('READY', 'PICKED_UP') AND o.payment_status = 'SUCCEEDED'
@@ -125,8 +151,27 @@ function stateQuery(keys: TrackingKey[], extra = sql``) {
     CROSS JOIN LATERAL (
       SELECT l.received_at > sample.now - make_interval(secs => ${locationFreshSeconds}) AS fresh
     ) live
-    ORDER BY requested.position
+    ORDER BY ${Array.isArray(keys) ? sql`requested.position` : sql`o.id`}
   `;
+}
+
+export function supportQuery(scope: TrackingKey | AdminWindow) {
+  return stateQuery<SupportFields>(
+    'orderId' in scope ? [scope] : scope,
+    sql`
+    , o.id, o.refund_required, l.received_at AS receipt,
+    (SELECT jsonb_build_object(
+      'offers', least(count(*), ${offerLimit}),
+      'expired', count(*) FILTER (WHERE state = 'EXPIRED' AND n <= ${offerLimit}),
+      'pending', coalesce(bool_or(state = 'PENDING' AND expires_at > sample.now), false),
+      'searching', EXISTS (SELECT 1 FROM dispatch_requests d
+        WHERE d.order_id=o.id AND d.invalidated_at IS NULL AND d.assigned_at IS NULL),
+      'truncated', count(*) > ${offerLimit})
+     FROM (SELECT state, expires_at, row_number() OVER (ORDER BY attempt DESC) n
+           FROM dispatch_offers WHERE order_id = o.id ORDER BY attempt DESC LIMIT ${offerLimit + 1}) recent
+    ) AS dispatch`,
+    true,
+  );
 }
 
 export function trackingStateQuery(keys: TrackingKey[]) {
@@ -139,7 +184,7 @@ export async function readCustomerOrderState(
 ) {
   const {
     rows: [row],
-  } = await stateQuery(
+  } = await stateQuery<CustomerOrderFields>(
     [key],
     sql`
     , o.id, o.total, o.currency, o.restaurant_id, o.refund_required, o.created_at, o.updated_at,
@@ -148,7 +193,7 @@ export async function readCustomerOrderState(
   `,
   ).execute(db);
   if (!row?.state) return null;
-  return { ...(row as CustomerOrderFields), state: row.state };
+  return { ...row, state: row.state };
 }
 
 export async function readTrackingStates(

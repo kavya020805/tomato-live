@@ -92,6 +92,7 @@ describe('Phase 0 routes', () => {
     expect(document.openapi).toMatch(/^3\./);
     expect(Object.keys(document.paths).sort()).toEqual([
       '/api/actors/{id}',
+      '/api/admin/delays',
       '/api/auth/login',
       '/api/auth/me',
       '/api/orders',
@@ -102,6 +103,7 @@ describe('Phase 0 routes', () => {
       '/api/riders/{id}/location',
       '/api/riders/{id}/offers',
       '/api/riders/{id}/offers/{offerId}/accept',
+      '/api/support/ask',
       '/health',
       '/ready',
     ]);

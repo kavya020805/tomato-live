@@ -20,6 +20,7 @@ import { registerOffers } from './dispatch/routes.ts';
 import { registerLocationRoute } from './location/routes.ts';
 import { registerPaymentRoute } from './payments/routes.ts';
 import { registerOrderRoutes } from './orders/routes.ts';
+import { registerSupport } from './support/routes.ts';
 import { TrackingGateway } from './tracking/gateway.ts';
 import { registerTrackingRoute } from './tracking/routes.ts';
 
@@ -90,9 +91,13 @@ export function createApp(
         title: 'Tomato Live API',
         version: '0.1.0',
         description:
-          'Tomato Live service probes, actor authentication, evaluation provisioning, rider locations and offers, orders and signed payments.',
+          'Tomato Live service probes, actor authentication, evaluation provisioning, rider locations and offers, orders, signed payments and deterministic support.',
       },
       tags: [
+        {
+          name: 'Support',
+          description: 'Order questions and operational delays',
+        },
         { name: 'Offers', description: 'Current rider offers' },
         { name: 'Rider location', description: 'Current rider position' },
         { name: 'Payments', description: 'Signed payment notifications' },
@@ -128,6 +133,7 @@ export function createApp(
   app.register(async (routes) => {
     await registerIdentityRoutes(routes, database.db);
     registerOffers(routes, database.db);
+    routes.register(async (support) => registerSupport(support, database.db));
     registerLocationRoute(routes, database.db);
     registerTrackingRoute(routes, database.db, tracking);
     routes.register(async (orders) => registerOrderRoutes(orders, database.db));
