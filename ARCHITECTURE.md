@@ -84,6 +84,10 @@ The tracking gateway batches authorized order reads through the ordinary pool. E
 
 Order location snapshots, lifecycle times, settlement evidence and the latest eligible GPS supply the [ETA calculation](docs/ETA.md). Migration `0009_eta` adds bounded movement evidence to the rider's existing row. The same SQL projection and deterministic calculation serve customer GET and SSE. The stream shares one calculation per watched order/customer pair and refreshes through existing reconciliation, location expiry and transactional wakes.
 
+## Implemented in Phase 7A
+
+The support route authenticates an active customer and binds a persisted order to that actor in the tracking query. One statement adds the dispatch handoff, recent offer aggregates, payment time and location receipt. Once the statement completes, the API projects a frozen evidence object and hands only that object to six read-only tools. The renderer uses their outputs and records their calls. The admin route uses the same classifier over a bounded order window. Neither path writes business data or holds a connection during rendering. See [support policy and execution](docs/SUPPORT.md).
+
 ## Planned system
 
 ```mermaid
@@ -117,7 +121,7 @@ The API and worker have separate entry points and share domain modules. Both can
 
 ### Support
 
-Support requests use real provider tool calls over authorized order facts. Tools scope reads to the requesting actor and return sourced status, ETA and reason codes with freshness when known. Classify delays from operational signals. Provider failures use a deterministic answer from the same authorized facts. Exclude secrets and unrelated customer information from context and responses.
+Phase 7B will add hosted tool selection after authorization. Provider choices must pass through the bound registry and server-validated presentation. On timeout, invalid output or outage the existing deterministic renderer can answer using the same snapshot. Full M7 verification remains open.
 
 ### Trade-offs
 

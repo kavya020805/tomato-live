@@ -109,6 +109,8 @@ docker run --rm --network tomato-live_default --env DATABASE_URL --env JWT_SECRE
 | `POST /api/orders`                            | Customer checkout with `Idempotency-Key`. `201` for creation and `200` for an equivalent replay.     |
 | `GET /api/orders/:id`                         | `200` with current state for the owning customer, owning restaurant, assigned rider or admin.        |
 | `GET /api/orders/:id/track`                   | [Authenticated SSE](docs/TRACKING.md) for the owning customer with lifecycle replay, GPS and an ETA. |
+| `POST /api/support/ask`                       | [Support](docs/SUPPORT.md) for the owning customer with `order_id` and `question`.                   |
+| `GET /api/admin/delays`                       | Admin-only delay review with stage, reason and scope filters and a UUID cursor.                      |
 | `POST /api/payments/webhook`                  | Authenticates X-Signature over the original bytes. One settlement per event and per order.           |
 | `POST /api/orders/:id/status`                 | `200` after a permitted transition. `409` for a state conflict.                                      |
 
@@ -142,7 +144,7 @@ To exercise the whole flow in isolation, run `docker build -t tomato-live-api:sm
 | M4 durable dispatch and offers                                         | Phase 5B. Reservations, rotation, acceptance and release.       |
 | M5 authenticated SSE tracking and ETA                                  | Phase 6B. [Live ETA with heuristic bounds](docs/ETA.md).        |
 | M6 signed payment webhooks                                             | Phase 3. Signed settlement, replay rejection and refund review. |
-| M7 grounded AI support                                                 | Planned                                                         |
+| M7 grounded AI support                                                 | Phase 7A deterministic support. Hosted calls remain for 7B.     |
 | G1 dispatch race tests and G2 simulator                                | G1 tested through delivery and slot reuse. G2 remains planned.  |
 | Bonuses, operations dashboard and actor workflows                      | Planned                                                         |
 

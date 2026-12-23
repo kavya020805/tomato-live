@@ -1,5 +1,13 @@
 # Project progress
 
+## Phase 7A verified locally · 23 December 2026 IST
+
+- [Support evidence and operations review](docs/SUPPORT.md) add the owning customer's `POST /api/support/ask` and ADMIN `GET /api/admin/delays`. Six deterministic tools share one authorized snapshot. No migration, new dependency or provider call. M7 still requires real hosted tool selection, output validation and verified failure fallback in Phase 7B. Payloads, names, delay codes and thresholds remain provisional.
+- Node 24.24.0 and pnpm 10.34.10 passed `pnpm check` including production build and `pnpm test:integration` with **202 unit and 190 PostgreSQL/PostGIS tests**, no skips. Fresh migrations, upgrades, reruns and all 410 evaluator tokens passed. New coverage includes strict input, privacy, timing boundaries, concurrent transitions across APIs, stale GPS recovery, sparse cursors and bounded offer history. Early checks caught an outdated OpenAPI path list and a test fixture inside the offer cooldown. The first full integration run passed 189/190. The shared-rider regression now checks an optional movement ETA patch before requiring the delivery-related update. The complete rerun passed.
+- Both Compose files validated. The production image built and passed signed payment smoke, replay, expiry, outage recovery, assignment restart, delivery and capacity reuse. Two production APIs completed the support workflow, denied foreign access, agreed on a controlled delay and omitted the test question marker and buyer token from logs.
+- Final HTTP batch results were 100/100 sequential and 100/100 concurrent with no unexpected failures. Support p95 was 7.05 and 293.14 ms respectively. Sampled sessions peaked at 5 and 20 across two unchanged pools. Tracking snapshot p95 rose from 34.71 to 116.84 ms alongside the burst. A query counter measured two SQL statements per question regardless of three or four tool calls. [Both trials, actual answers and limitations](docs/SUPPORT.md#focused-measurements).
+- Dependency audit reported no known vulnerabilities. Redacted Gitleaks checks cover staged changes and outgoing history before publication. Local secrets and benchmark outputs remain ignored. See [hosted CI](https://github.com/kavya020805/tomato-live/actions/workflows/ci.yml) for the push result.
+
 ## Phase 6B verified locally · 22 December 2026 IST
 
 - [Stage-aware ETA](docs/ETA.md) completes M5 through the authorized tracking snapshot, live updates, reconnect and terminal events. Owning-customer order reads use the same calculation. Migration `0009_eta` adds bounded speed evidence to the existing GPS row and rider wakes for changes in active assignments.

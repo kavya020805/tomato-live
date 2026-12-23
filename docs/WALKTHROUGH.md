@@ -17,6 +17,19 @@ Seed demo accounts and log in as a customer. Call `/api/auth/me` and read the sa
 9. **Why does shutdown need explicit SSE cleanup?** An SSE request remains an active HTTP response even when it sends nothing for seconds. The API closes tracking streams before draining ordinary responses and the pool.
 10. **Where does ETA go?** The current snapshot includes ETA, and meaningful changes arrive as `eta` events. Terminal events carry zero at actual delivery or unavailable on cancellation.
 
+## Phase 7A support questions
+
+1. **Why tools?** They expose named, typed facts with a record of the reads behind each answer.
+2. **Who picks the order?** The request supplies the UUID. SQL joins it to the active customer identified by the verified token. Text never chooses a resource.
+3. **Can a model override status?** No provider runs today. Status comes directly from the status tool. Future selection must preserve this renderer and its server-controlled facts.
+4. **What counts as delayed?** Payment, acceptance, readiness and assignment timestamps start different clocks. Crossing a provisional stage allowance says nothing about an original delivery promise.
+5. **What does GPS loss prove?** A stale receipt establishes loss of fresh telemetry. It gives no evidence of the rider's intentions.
+6. **How do we avoid invented explanations?** Closed phrases use validated durations, persisted offer outcomes and ETA bounds. Unsupported causes remain unknown.
+7. **Why one snapshot?** Assignment, location and history can change between queries. One PostgreSQL statement sees one committed view at one calculation time.
+8. **Why keep deterministic answers?** They cover common questions without a provider and form a testable fallback during outages.
+9. **How does operations see the same result?** The admin route applies the same classifier to a bounded window, filters matches and reports page counts.
+10. **Where will external AI fit?** After SQL releases its connection, Phase 7B can let a provider select registered tools with empty arguments. The service must validate structured claims and fall back on invalid output or failure.
+
 ## Phase 6B ETA questions
 
 1. **What does the customer see before assignment?** Payment pending is unavailable. Subsequent stages combine elapsed acceptance, preparation or dispatch time with baseline pickup allowance and pickup-to-customer travel. Each waiting stage has an explicit cutoff.

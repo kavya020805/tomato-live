@@ -2,7 +2,7 @@
 
 ## Official routes
 
-Order creation, reads, transitions and tracking, the signed payment webhook, rider location, offer retrieval and acceptance, evaluation provisioning and Swagger UI are implemented. Support is planned. [Evaluator hook examples](REQUIREMENTS.md#evaluator-hooks) preserve the documented requests and responses.
+Order creation, reads, transitions and tracking, the signed payment webhook, rider location, offer retrieval and acceptance, evaluation provisioning and Swagger UI are implemented. Support is deterministic in Phase 7A. [Evaluator hook examples](REQUIREMENTS.md#evaluator-hooks) preserve the documented requests and responses.
 
 | Method | Path                                     | Official details                                                                                                                                                            |
 | ------ | ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -19,6 +19,16 @@ Order creation, reads, transitions and tracking, the signed payment webhook, rid
 | GET    | `/docs`                                  | Swagger UI. Implemented.                                                                                                                                                    |
 
 The probe routes and `/docs/json` are listed in the [README](../README.md#current-endpoints).
+
+## Support and delay review (provisional)
+
+`POST /api/support/ask` accepts exactly `{"order_id":"<uuid>","question":"Where is my order?"}` from the owning CUSTOMER. No query keys, message alias, identity, role, status or tool arguments. Supply a 36-character hyphenated UUID and 1–500 Unicode code points including at least one non-whitespace character in at most 4096 bytes of UTF-8 JSON.
+
+200 returns `order_id`, plain text `answer`, stored `status`, `intent`, tracking-shaped `eta`, `delay` with `code` and nullable boolean `is_delayed`, `mode: "DETERMINISTIC"`, ordered `tools_used` and ISO `as_of`. The ETA omits shared-work diagnostics by returning a null reason for multiple assignments. Timing fields remain heuristic. See [policy and tool schemas](SUPPORT.md).
+
+`GET /api/admin/delays` is an additional ADMIN route. Optional query keys are `limit` (1–50, default 20), `after` (exclusive order UUID), `stage` (ETA stage), `code` (classification) and `scope` (`active` or `terminal`). The response contains `items`, `page_counts` (code and count), nullable `as_of` and `next_after`. Each item contains `order_id`, `status`, `stage`, `code`, `is_delayed`, `observed_seconds`, `threshold_seconds`, `quality`, `eta_available` and `action`. Continue with the returned cursor even for empty pages until it is null. Keep filters unchanged.
+
+Both routes require a bearer token and return `Cache-Control: no-store`. The existing error envelope includes the request ID. Invalid input returns 400, absent, invalid or inactive authentication 401, prohibited roles 403, and foreign or missing support orders 404. Oversized and unsupported bodies return 413 and 415 respectively. Evaluator confirmation remains open for payloads, tool names, thresholds and codes.
 
 ## Implemented identity endpoints
 

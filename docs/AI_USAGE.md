@@ -1,5 +1,9 @@
 # AI usage log
 
+## 23 December 2026 — Phase 7A
+
+Codex implemented and tested authorized evidence tools, deterministic question handling, delay policy and admin review. Development used synthetic actors and isolated PostgreSQL and HTTP fixtures, including deliberately aged timestamps. The running service makes no model requests. [Support verification](SUPPORT.md) covers the deterministic path. Hosted tool calling and provider failure tests remain for Phase 7B.
+
 ## 22 December 2026 — Phase 6B
 
 Codex implemented the deterministic ETA model, atomic movement updates and customer GET and SSE integration. It exercised real PostgreSQL/PostGIS and containerized HTTP. Simulated rider paths demonstrate the algorithm's response to changing inputs. Runtime ETA uses geographic distances and explicit assumptions. [Formulas, evidence and limits](ETA.md).
