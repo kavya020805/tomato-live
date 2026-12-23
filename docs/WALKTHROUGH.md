@@ -1,5 +1,13 @@
 # Technical walkthrough
 
+## Phase 7C public verification
+
+Start with [health](https://13.200.89.70/health), [readiness](https://13.200.89.70/ready) and [Swagger](https://13.200.89.70/docs). Use the local setup below for seeding and outage demonstrations. Never stop the public database for a walkthrough.
+
+For an authorized live check, use the pinned Node runtime and `node apps/api/scripts/public-smoke.ts --live` from the repository root with the organizer value in the ignored local `COMPETITION_PAYMENT_WEBHOOK_SECRET` setting. The opt-in script creates three synthetic actors and one persistent order. It checks authorization, checkout replay, payment, dispatch, tracking through the proxy and delivery. One support question permits up to two provider requests. Only `AI_ASSISTED` confirms a validated hosted answer. Keep bearer tokens in memory. Do not run this as a recurring probe.
+
+Append `--pause` for a scheduled restart test. At the prompt, restart only the API from the current release directory with the [deployment Compose wrapper](DEPLOYMENT.md#provisioning-notes) and `dc restart --no-deps api`. Wait for readiness, then press Enter to verify the completed order and replay from the saved SSE cursor. Record the order's `actors.eval_batch_id` through the customer link and check one completed offer with no occupied slot. See [verification results](../PROGRESS.md).
+
 Start the database, run the migration and start the API using the [README commands](../README.md#local-setup). Open `/docs` and inspect `/docs/json`. A request to an unknown path shows how the API returns a machine-readable error and attaches the request ID. In a local demo, stop the development database to show `/health` returning 200 and `/ready` returning 503. Start it again and wait for readiness to recover.
 
 Seed demo accounts and log in as a customer. Call `/api/auth/me` and read the same UUID on `/api/actors/:id`. Try the same read for a rider, then repeat with an admin token to demonstrate the route's explicit admin grant. Enable the evaluator in an isolated environment, run the 410-actor example and use one returned token to call `/api/auth/me`. [PowerShell examples](../README.md#test-logins).

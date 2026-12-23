@@ -1,5 +1,9 @@
 # Tomato Live
 
+**Competition demo** · [Public HTTPS](https://13.200.89.70) · [Swagger](https://13.200.89.70/docs) · [OpenAPI](https://13.200.89.70/docs/json) · [Health](https://13.200.89.70/health) · [Readiness](https://13.200.89.70/ready)
+
+Use synthetic data only. Evaluator provisioning is public on this isolated instance. See [Lightsail operations](docs/DEPLOYMENT.md#lightsail-operations) for release, rollback, HTTPS and recovery.
+
 Tomato Live is an order dispatch and live delivery tracking backend for a single city. The Fastify API provides health probes, Swagger, account login, protected identity reads, evaluator provisioning, signed payments, an authenticated order lifecycle and customer SSE tracking backed by PostgreSQL and PostGIS. See the [architecture](ARCHITECTURE.md) and [assessment requirements](docs/REQUIREMENTS.md).
 
 Support answers use the local renderer by default. For hosted tool selection, set `SUPPORT_AI_ENABLED=true` and supply `GROQ_API_KEY` in the ignored local environment or protected runtime settings. The default model is `openai/gpt-oss-120b`. Review [which data leaves the API](docs/SUPPORT.md#hosted-inference) before enabling it. CI uses offline fixtures.

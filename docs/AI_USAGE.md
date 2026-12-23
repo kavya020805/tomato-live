@@ -1,5 +1,9 @@
 # AI usage log
 
+## 23 December 2026 — Phase 7C
+
+Codex prepared release, backup, restore, TLS and smoke-test tooling, checked vendor documentation and operated the owner's existing Lightsail instance over verified SSH. The [public verification](../PROGRESS.md) used one synthetic order. Groq `openai/gpt-oss-120b` selected `get_order_status` for “Where is my order?” and completed a validated plan. The API returned `AI_ASSISTED` using two provider requests, 757 reported tokens and 707 ms of inference. Credentials stayed out of source, images and CI. No application or model changes.
+
 ## 23 December 2026 — Phase 7B
 
 Codex assisted with the Groq adapter, response validation, operational controls, synthetic verification command, tests and documentation. Development included checking the official Groq documentation and running offline protocol and database tests. The opt-in hosted check used synthetic orders and eight provider requests. No provider credentials belong in this log. [Runtime behavior and measured results](SUPPORT.md#hosted-inference) are documented separately.

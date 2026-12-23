@@ -1,5 +1,24 @@
 # Architecture
 
+## Phase 7C production topology
+
+```mermaid
+flowchart LR
+    C[Evaluator and synthetic clients] -->|HTTPS 443| N
+    LE[ACME HTTP-01] -->|HTTP 80| N
+    subgraph VM[Lightsail Mumbai • Ubuntu 24.04 amd64]
+        N[Nginx] -->|127.0.0.1:3000| A[Fastify • SSE • dispatch worker]
+        T[Certbot timer] -->|webroot and reload| N
+        A -->|SQL and LISTEN| P[(PostgreSQL 17 + PostGIS)]
+        M[One-off migration] --> P
+        P --> V[(Named volume)]
+        P -->|Daily pg_dump| B[Seven local archives]
+    end
+    A -->|Approved support facts over HTTPS| G[Groq]
+```
+
+The [competition instance](https://13.200.89.70/docs) runs a single API process with two embedded dispatch lanes. The API uses a restricted database login. Only the release job uses the database owner for migrations. The tracking listener starts on first subscription. Dispatch reservations, payment evidence and lifecycle history remain independent and persist across API replacements. Recovery depends on the same host and volume. See the [operating procedure](docs/DEPLOYMENT.md#lightsail-operations).
+
 ## Implemented in Phase 0
 
 `createApp` builds a Fastify instance without binding a port. The server entry point validates configuration, listens and closes Fastify on `SIGINT` or `SIGTERM`. The close hook releases the Kysely connection pool. `/health` checks that HTTP requests can reach the process. `/ready` runs a bounded query through PostgreSQL and checks both extension registration and a PostGIS library function. Migrations run as a separate command so a deployment can track migration failure before routing traffic.

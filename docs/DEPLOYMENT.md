@@ -1,5 +1,93 @@
 # Deployment
 
+## Lightsail operations
+
+First deployed 23 December 2026. The [release record](../PROGRESS.md#phase-7c-deployed--23-december-2026-ist) covers the successful external order workflow, AI trace, SSE replay after restart, verified backup restore, resource sample and operational limits. The production API remains at `a0eb353181157645c44d3b9a1b31852c00b3ea33` for this phase.
+
+The competition host runs Ubuntu 24.04 amd64 in Mumbai. Use [Swagger](https://13.200.89.70/docs), [OpenAPI](https://13.200.89.70/docs/json), [health](https://13.200.89.70/health) and [readiness](https://13.200.89.70/ready). The [base URL](https://13.200.89.70) redirects to Swagger. Use synthetic data only. Anyone can provision evaluation actors. Do not seed real accounts or send funds. Confirm fixture retention with the organizer.
+
+### Release from Windows
+
+Use PowerShell 7.4+ for binary pipelines, Docker Desktop with Linux containers, Git and OpenSSH. Set `TOMATO_SSH_KEY` privately to the identity path or supply `-IdentityFile`. Verify the host fingerprint independently in the provider console with `sudo ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` before enrolling it. Stop on a mismatch. Choose an exact reviewed commit on GitHub main with passing checks.
+
+```powershell
+$revision = git rev-parse HEAD
+./ops/deploy.ps1 -Revision $revision -VerifyOnly
+./ops/deploy.ps1 -Revision $revision
+```
+
+The [release client](../ops/deploy.ps1) checks ancestry against fetched main, builds only committed inputs and streams the tagged linux/amd64 image over SSH when missing. It installs that revision's Compose file under `/opt/tomato-live/releases/<sha>`. The root-owned [release helper](../ops/release) checks the revision label and database health, takes a backup and invokes `node apps/api/dist/db/migrate.js` once with owner credentials. It grants application privileges, replaces only the API with the locally loaded image and checks loopback routes. Windows verifies public probes. Keep previous images, Compose files, the same project name, secrets, TLS configuration and database volume. The active release is linked at `/opt/tomato-live/current`.
+
+Use only backward-compatible additive migrations with this procedure. Review grants for new tables, Docker inputs, service names and pinned database versions before each release. Host helpers are installed separately after review. No automatic deployment runs on push. A single API replacement briefly interrupts service. For failure after migration, verify schema compatibility and run `./ops/deploy.ps1 -Revision $previousFullSha -Rollback` with a previously healthy release. This skips migration and switches the API only. Never remove volumes or downgrade a live schema. Use a forward fix for incompatible changes.
+
+### Provisioning notes
+
+These are first-install steps. Keep the Lightsail firewall restricted to web traffic and authorized SSH sources. Install from [Docker's Ubuntu repository](https://docs.docker.com/engine/install/ubuntu/), Ubuntu packages for Nginx, Git, curl and CA certificates, and the official Certbot classic snap. Enable Docker, containerd and Nginx at boot. Keep Docker access privileged. Create root-only directories `/opt/tomato-live`, `/etc/tomato-live` and `/var/backups/tomato-live`. Install the reviewed files from [ops](../ops) as root, with mode 750 for executable helpers and 644 for systemd units.
+
+Create `/etc/tomato-live/deploy.env` with mode 600 and single-quoted values. Use database `tomato_live`, owner `tomato_owner` with a new 32-byte lowercase hex password and a separate random password for the non-superuser login `tomato_api`. Point the runtime URL at `db:5432` with that login on the private bridge. Keep the owner password format for the release helper. Supply a new base64url JWT key, organizer webhook key and Groq key through protected input. Set `ENABLE_EVAL_ENDPOINTS=true`, `SUPPORT_AI_ENABLED=true` and the combined worker defaults below. Leave host port 3000 bound to loopback.
+
+From a release directory containing the verified Compose file, as root, initialize the named volume once and create the restricted login using the interactive password prompt.
+
+```sh
+dc() { docker compose --env-file /etc/tomato-live/deploy.env -f compose.production.yaml "$@"; }
+dc config --quiet
+dc up -d --wait db
+dc exec db createuser -U tomato_owner --pwprompt --no-superuser --no-createdb --no-createrole tomato_api
+```
+
+Install `backup`, `restore-check`, `release` and `check-tls` in `/opt/tomato-live`. Install both service/timer pairs under `/etc/systemd/system`. Run `systemctl daemon-reload` and `systemctl enable --now tomato-backup.timer tomato-tls.timer`. Run the release command after configuring HTTPS.
+
+### IP certificate and proxy
+
+Serve only the port 80 block of [nginx.conf](../ops/nginx.conf) initially, with the stock default site disabled. Create `/var/www/acme/.well-known/acme-challenge` and check a disposable file from outside. Use the [Let's Encrypt IP webroot procedure](https://letsencrypt.org/2026/03/11/shorter-certs-certbot) with Certbot 5.4 or newer. Issue once. Then install the full site and the executable renewal hook.
+
+```sh
+cd /opt/tomato-live
+/snap/bin/certbot certonly --non-interactive --agree-tos --preferred-profile shortlived \
+  --webroot -w /var/www/acme --ip-address 13.200.89.70
+install -m 644 nginx.conf /etc/nginx/sites-available/tomato-live
+install -m 755 reload-nginx /etc/letsencrypt/renewal-hooks/deploy/tomato-live
+nginx -t && systemctl reload nginx
+```
+
+Keep the enabled site symlink in place. The [Nginx proxy](https://nginx.org/en/docs/http/ngx_http_proxy_module.html) uses HTTP/1.1 without buffering or compression and a 120-second read timeout for the 15-second heartbeats. Headers including authorization, cursor, signature and idempotency key pass through with the original entity bytes. Nginx overwrites forwarded addresses and fixes the public host. Fastify proxy trust stays off, so login attempts share a proxy IP limit. The access log omits paths, queries, bodies and headers. Per-site request error logging is disabled to avoid retaining raw URLs. Check status counts, service journals and sanitized API logs instead.
+
+Use these root checks for [renewal troubleshooting](https://eff-certbot.readthedocs.io/en/stable/using.html#renewing-certificates). Check port 80 and the webroot before retrying. Avoid forced live issuance for diagnostics.
+
+```sh
+systemctl list-timers 'snap.certbot*' 'tomato-*'
+/snap/bin/certbot certificates
+/snap/bin/certbot renew --dry-run --run-deploy-hooks --no-random-sleep-on-renew
+journalctl -t tomato-cert -n 5
+systemctl start tomato-tls.service
+journalctl -u snap.certbot.renew.service -u tomato-tls.service -n 30
+openssl x509 -in /etc/letsencrypt/live/13.200.89.70/cert.pem -noout -dates -issuer -ext subjectAltName
+```
+
+The snap timer checks twice daily. The hook validates configuration before reloading. The hourly TLS unit verifies the served chain and IP and fails if less than a day remains. Inspect `systemctl --failed` and the journal. No external alerts or automatic failover are configured.
+
+### Scheduled backups and verification
+
+The root-only [backup job](../ops/backup) runs daily at 01:15 UTC, retries failures after 15 minutes, checks the custom archive directory before publication and keeps the latest seven matching dumps including pre-release copies. Use the following as root.
+
+```sh
+systemctl start tomato-backup.service
+journalctl -u tomato-backup.service -n 5
+ls -lt /var/backups/tomato-live
+/opt/tomato-live/restore-check "$archiveFilename"
+```
+
+Choose a filename from the listing. The [restore test](../ops/restore-check) creates a unique disposable database, restores with an error stop and five-minute limit, reports row counts and drops only the database it created. Preserve role definitions separately. Local dumps do not survive loss of the VPS.
+
+For an optional encrypted laptop copy, use a private directory outside the repository and a local GnuPG installation. From PowerShell 7.4+, choose a verified archive filename and the previously enrolled SSH identity. Enter the encryption passphrase only in GnuPG's secure prompt. Keep it separately. Verify the encrypted file before relying on it.
+
+```powershell
+if ($archiveFilename -cnotmatch '^tomato-[0-9]{8}T[0-9]{15}Z\.dump$') { throw 'Invalid archive name' }
+ssh -T -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes -i $env:TOMATO_SSH_KEY ubuntu@13.200.89.70 "sudo -n cat /var/backups/tomato-live/$archiveFilename" |
+  gpg --symmetric --cipher-algo AES256 --output "$archiveFilename.gpg"
+gpg --output NUL --decrypt "$archiveFilename.gpg"
+```
+
 Run one always-on Linux amd64 API container behind a public HTTPS endpoint, with a direct connection to persistent PostgreSQL 17 with PostGIS. The production Compose file supports a single VPS with a host-side reverse proxy. A managed container and database can use the same API image. Confirm auto-sleep is disabled and plan monitoring, backups and renewals through at least **31 January 2027**.
 
 ## Configuration and secrets
@@ -89,7 +177,7 @@ Active samples cover 1,279 successful order creations in 5.66 seconds from four 
 | 1 GiB combined                     | Candidate minimum for a lean, low-traffic host. About 169 MiB combined at the highest sampled workload point leaves roughly 855 MiB for cache, OS, Docker, proxy and peaks. Verify under the host's actual limits before relying on it.                                                                                    |
 | 2 GiB combined                     | Recommended starting point for a small colocated VPS with 2 vCPUs and roughly 20 GiB SSD. The additional memory covers shared cache, traffic bursts, future worker and SSE overhead, and backup/maintenance activity. Size storage for image rollbacks, WAL growth, logs and fixture retention, and keep backups off-host. |
 
-Treat these as sizing estimates. Watch memory, CPU throttling, disk growth, pool timeouts and readiness on the selected host before evaluation. Availability still depends on selecting a host and database, verifying HTTPS and backups, setting evaluator credentials and limits, and providing uptime coverage through the deadline.
+Treat these as sizing estimates. Watch memory, CPU throttling, disk growth, pool timeouts and readiness on the deployed host. Continued availability depends on the instance, database, certificate renewals and monitoring through the deadline.
 
 ## Phase 4 location operations
 
