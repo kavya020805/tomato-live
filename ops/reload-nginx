@@ -1,0 +1,5 @@
+#!/bin/sh
+set -eu
+/usr/sbin/nginx -t
+systemctl reload nginx
+logger -t tomato-cert "Validated and reloaded nginx"

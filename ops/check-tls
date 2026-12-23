@@ -1,0 +1,5 @@
+#!/bin/bash
+set -euo pipefail
+# Verify the certificate actually served, including IP SAN and chain.
+timeout 15 openssl s_client -connect 127.0.0.1:443 -verify_ip 13.200.89.70 \
+  -verify_return_error </dev/null | openssl x509 -noout -checkend 86400

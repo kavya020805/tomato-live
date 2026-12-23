@@ -1,0 +1,17 @@
+#!/bin/bash
+set -euo pipefail
+cd /var/backups/tomato-live
+exec 9>.backup.lock
+flock -n 9
+file=${1:?provide a backup filename}
+[[ $file =~ ^tomato-[0-9]{8}T[0-9]{15}Z\.dump$ && -f $file && ! -L $file ]]
+db=tomato-live-production-db-1
+testdb="restore_check_$(date +%s%N)"
+docker exec "$db" createdb -U tomato_owner -T template0 "$testdb"
+trap 'docker exec "$db" dropdb -U tomato_owner "$testdb"' EXIT
+timeout 300 docker exec -i "$db" pg_restore --exit-on-error -U tomato_owner -d "$testdb" <"$file"
+docker exec "$db" psql -X -U tomato_owner -d "$testdb" -v ON_ERROR_STOP=1 -c "
+  SELECT postgis_lib_version(), (SELECT count(*) FROM kysely_migration) migrations,
+    (SELECT count(*) FROM actors) actors, (SELECT count(*) FROM orders) orders,
+    (SELECT count(*) FROM payment_events) payments,
+    (SELECT count(*) FROM dispatch_offers WHERE state='COMPLETED') completed;"

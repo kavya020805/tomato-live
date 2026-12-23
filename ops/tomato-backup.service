@@ -1,0 +1,11 @@
+[Unit]
+Description=Back up Tomato Live to a local PostgreSQL custom archive
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/tomato-live/backup
+TimeoutStartSec=15min
+Restart=on-failure
+RestartSec=15min

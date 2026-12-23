@@ -1,0 +1,18 @@
+#!/bin/bash
+set -euo pipefail
+umask 077
+cd /var/backups/tomato-live
+exec 9>.backup.lock
+flock -n 9
+name="tomato-$(date -u +%Y%m%dT%H%M%S%NZ).dump"
+tmp=$(mktemp .pending.XXXXXXXX)
+trap 'rm -f -- "$tmp"' EXIT
+db=tomato-live-production-db-1
+docker exec "$db" pg_dump -U tomato_owner -d tomato_live -Fc >"$tmp"
+docker exec -i "$db" pg_restore --list <"$tmp" >/dev/null
+mv -T -- "$tmp" "$name"
+# Sort only this job's UTC timestamped archives. Retain the newest seven.
+mapfile -t archives < <(find . -maxdepth 1 -type f -user root -regextype posix-extended \
+  -regex './tomato-[0-9]{8}T[0-9]{15}Z\.dump' -print | LC_ALL=C sort -r)
+for old in "${archives[@]:7}"; do rm -- "$old"; done
+echo "Verified archive directory for $name"

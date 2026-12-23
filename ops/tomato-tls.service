@@ -1,0 +1,7 @@
+[Unit]
+Description=Check Tomato Live served TLS chain and one-day expiry margin
+After=nginx.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/tomato-live/check-tls

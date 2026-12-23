@@ -1,0 +1,40 @@
+#!/bin/bash
+# Run as root on the provisioned host. The DB already exists.
+set -euo pipefail
+cd /opt/tomato-live
+exec 8>.release.lock
+flock -n 8
+rev=${1:?full revision}
+action=${2:-deploy}
+[[ $rev =~ ^[a-f0-9]{40}$ && $action =~ ^(deploy|rollback)$ ]]
+export TOMATO_API_IMAGE=tomato-live-api:$rev
+file="releases/$rev/compose.production.yaml"
+envfile=/etc/tomato-live/deploy.env
+dc() { docker compose --env-file "$envfile" -f "$file" "$@"; }
+dc config --quiet
+[[ $(docker image inspect "$TOMATO_API_IMAGE" --format '{{index .Config.Labels "org.opencontainers.image.revision"}}') == "$rev" ]]
+[[ $(docker inspect "$(dc ps -q db)" --format '{{.State.Health.Status}}') == healthy ]]
+if [[ $action == deploy ]]; then
+  ./backup
+  # Read only the generated hex bootstrap password. Never source the environment file.
+  password=$(sed -n "s/^POSTGRES_PASSWORD='\([a-f0-9]*\)'$/\1/p" "$envfile")
+  [[ ${#password} == 64 ]]
+  DATABASE_URL="postgresql://tomato_owner:$password@db:5432/tomato_live?sslmode=disable" \
+    dc run --rm -T --no-deps --pull never -e DATABASE_URL api node apps/api/dist/db/migrate.js
+  dc exec -T db psql -X -U tomato_owner -d tomato_live -v ON_ERROR_STOP=1 <<'SQL'
+GRANT SELECT, INSERT, UPDATE ON actors, rider_profiles, restaurant_profiles,
+  customer_profiles, auth_credentials, orders, order_items, order_events,
+  order_creation_keys, dispatch_requests, payment_events, rider_locations,
+  dispatch_offers TO tomato_api;
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO tomato_api;
+SQL
+else
+  test -f "releases/$rev/ready"
+fi
+dc up --no-build --pull never --no-deps -d --wait --wait-timeout 90 api
+for path in health ready docs docs/json; do
+  curl -fsS --max-time 10 -o /dev/null -w "$path %{http_code}\n" "http://127.0.0.1:3000/$path"
+done
+touch "releases/$rev/ready"
+ln -sfn "releases/$rev" current
+echo "Active $rev"
