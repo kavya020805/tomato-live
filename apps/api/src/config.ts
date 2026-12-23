@@ -13,6 +13,7 @@ const logLevels = [
 export type LogLevel = (typeof logLevels)[number];
 
 export interface AppConfig {
+  supportAI: ReturnType<typeof supportConfig>;
   dispatch: ReturnType<typeof dispatchConfig>;
   tracking: ReturnType<typeof trackingConfig>;
   host: string;
@@ -106,6 +107,35 @@ export function dispatchConfig(env: NodeJS.ProcessEnv) {
   };
 }
 
+export function supportConfig(env: NodeJS.ProcessEnv) {
+  const flag = env.SUPPORT_AI_ENABLED ?? 'false';
+  if (flag === 'false') return { state: 'disabled' } as const;
+  const model = env.GROQ_MODEL ?? 'openai/gpt-oss-120b';
+  const apiKey = env.GROQ_API_KEY?.trim();
+  const invalid = { state: 'misconfigured' } as const;
+  if (
+    flag !== 'true' ||
+    !apiKey ||
+    !/^[!-~]{1,512}$/.test(apiKey) ||
+    (model !== 'openai/gpt-oss-120b' && model !== 'openai/gpt-oss-20b')
+  )
+    return invalid;
+  try {
+    return {
+      state: 'enabled',
+      model,
+      apiKey,
+      deadlineMs: integer(env, 'SUPPORT_AI_DEADLINE_MS', 7000, 500, 15000),
+      concurrency: integer(env, 'SUPPORT_AI_CONCURRENCY', 4, 1, 32),
+      tokens: integer(env, 'SUPPORT_AI_MAX_TOKENS', 512, 128, 1024),
+      cooldownMs: integer(env, 'SUPPORT_AI_COOLDOWN_MS', 15000, 1000, 120000),
+    } as const;
+  } catch (error) {
+    if (error instanceof ConfigError) return invalid;
+    throw error;
+  }
+}
+
 export function loadConfig(env: NodeJS.ProcessEnv): AppConfig {
   const host = env.HOST ?? '127.0.0.1';
   const hostname = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i;
@@ -169,6 +199,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): AppConfig {
   }
 
   return {
+    supportAI: supportConfig(env),
     dispatch: dispatchConfig(env),
     tracking: trackingConfig(env),
     host,

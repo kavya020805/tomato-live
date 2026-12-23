@@ -8,6 +8,7 @@ import { etaSchema } from '../eta/schema.ts';
 import { etaStages } from '../eta/estimate.ts';
 import { orderStatuses } from '../orders/model.ts';
 import { supportQuery, windowSize, terminal } from '../tracking/state.ts';
+import type { createInference } from './inference.ts';
 import { evidence } from './evidence.ts';
 import { classify, codes } from './delay.ts';
 import { answer, intents } from './answer.ts';
@@ -18,7 +19,12 @@ const uuid = Type.String({ format: 'uuid', minLength: 36, maxLength: 36 });
 const body = Type.Object(
   {
     order_id: uuid,
-    question: Type.String({ minLength: 1, maxLength: 500, pattern: '\\S' }),
+    question: Type.String({
+      minLength: 1,
+      maxLength: 500,
+      pattern: '\\S',
+      examples: ['Where is my order?'],
+    }),
   },
   closed,
 );
@@ -42,7 +48,10 @@ const response = Type.Object({
   intent: choices(intents),
   eta: etaSchema,
   delay: Type.Object(delay),
-  mode: Type.Literal('DETERMINISTIC'),
+  mode: Type.Union(
+    [Type.Literal('DETERMINISTIC'), Type.Literal('AI_ASSISTED')],
+    { examples: ['AI_ASSISTED', 'DETERMINISTIC'] },
+  ),
   tools_used: Type.Array(choices(definitions.map((t) => t.name))),
   as_of: Type.String({ format: 'date-time' }),
 });
@@ -79,6 +88,7 @@ const page = Type.Object({
 export function registerSupport(
   app: FastifyInstance,
   db: Kysely<DatabaseTables>,
+  inference: ReturnType<typeof createInference>,
 ) {
   const auth = authenticate(db);
   // Fastify's normal string decoding replaces malformed UTF-8 before validation.
@@ -108,7 +118,7 @@ export function registerSupport(
       bodyLimit: 4096,
       schema: {
         ...common,
-        summary: 'Ask about your order using deterministic evidence',
+        summary: 'Ask about your order using verified evidence',
         body,
         querystring: Type.Object({}, closed),
         response: {
@@ -124,16 +134,36 @@ export function registerSupport(
       const { order_id, question } = req.body;
       if (!question.isWellFormed() || !question.trim())
         return sendError(reply, 400, 'VALIDATION_ERROR', 'Invalid question.');
-      const {
-        rows: [row],
-      } = await supportQuery({
+      const query = supportQuery({
         orderId: order_id,
         actorId: req.principal!.id,
-      }).execute(db);
-      if (!row?.active) return unauthorized(reply);
-      if (!row.state)
-        return sendError(reply, 404, 'NOT_FOUND', 'Order not found.');
-      return answer(question, bindTools(evidence(row)));
+      });
+      const read = async () => {
+        const {
+          rows: [row],
+        } = await query.execute(db);
+        if (!row?.active || Date.now() >= req.tokenExpiresAt) {
+          unauthorized(reply);
+          return;
+        }
+        if (!row.state) {
+          sendError(reply, 404, 'NOT_FOUND', 'Order not found.');
+          return;
+        }
+        return evidence(row);
+      };
+      const initial = await read();
+      if (!initial) return reply;
+      const result = await inference.infer(question, initial);
+      // Claims are categories only. Rebind all values, even on provider failure.
+      const latest = result?.refresh ? await read() : initial;
+      if (!latest) return reply;
+      const tools = bindTools(latest);
+      const response = answer(question, tools, result?.plan);
+      response.tools_used = [
+        ...new Set([...(result?.selected ?? []), ...response.tools_used]),
+      ];
+      return response;
     },
   );
   app.get<{ Querystring: Static<typeof filters> }>(

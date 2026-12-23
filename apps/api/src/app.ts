@@ -20,6 +20,7 @@ import { registerOffers } from './dispatch/routes.ts';
 import { registerLocationRoute } from './location/routes.ts';
 import { registerPaymentRoute } from './payments/routes.ts';
 import { registerOrderRoutes } from './orders/routes.ts';
+import { createInference, type InferenceOptions } from './support/inference.ts';
 import { registerSupport } from './support/routes.ts';
 import { TrackingGateway } from './tracking/gateway.ts';
 import { registerTrackingRoute } from './tracking/routes.ts';
@@ -28,6 +29,7 @@ export function createApp(
   config: AppConfig,
   options?: {
     database?: AppDatabase;
+    inference?: InferenceOptions;
     logger?: ReturnType<typeof createLogger>;
     stopWorker?: () => Promise<void> | undefined;
   },
@@ -53,6 +55,12 @@ export function createApp(
   });
   const database =
     options?.database ?? createDatabase(config.databaseUrl, app.log);
+  if (config.supportAI.state === 'misconfigured')
+    logger.warn('Invalid support AI configuration, using local answers');
+  const inference = createInference(config.supportAI, {
+    observe: (trace) => logger.info({ support: trace }, 'Support inference'),
+    ...options?.inference,
+  });
   const tracking = new TrackingGateway(database.db, config.tracking, app.log);
 
   app.decorateRequest('principal', null);
@@ -65,6 +73,7 @@ export function createApp(
   let draining = false;
   app.addHook('preClose', async () => {
     draining = true;
+    inference.stop();
     await Promise.all([tracking.stop(), options?.stopWorker?.()]);
   });
   app.addHook('onResponse', async () => {
@@ -133,7 +142,9 @@ export function createApp(
   app.register(async (routes) => {
     await registerIdentityRoutes(routes, database.db);
     registerOffers(routes, database.db);
-    routes.register(async (support) => registerSupport(support, database.db));
+    routes.register(async (support) =>
+      registerSupport(support, database.db, inference),
+    );
     registerLocationRoute(routes, database.db);
     registerTrackingRoute(routes, database.db, tracking);
     routes.register(async (orders) => registerOrderRoutes(orders, database.db));

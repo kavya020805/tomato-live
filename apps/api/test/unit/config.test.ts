@@ -7,6 +7,7 @@ const { DATABASE_URL } = testEnv;
 describe('loadConfig', () => {
   it('uses safe local defaults and allows deployment overrides', () => {
     expect(loadConfig(testEnv)).toEqual({
+      supportAI: { state: 'disabled' },
       dispatch: { enabled: false, concurrency: 2, pollMs: 250, radius: 3000 },
       tracking: {
         listenerUrl: DATABASE_URL,

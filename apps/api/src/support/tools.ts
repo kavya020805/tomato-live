@@ -50,9 +50,9 @@ export const definitions = registry.map(
   ({ name, description, parameters }) => ({ name, description, parameters }),
 );
 type Entry = (typeof registry)[number];
-type Name = Entry['name'];
+export type Name = Entry['name'];
 export function bindTools(facts: Evidence) {
-  const calls: Name[] = [];
+  const results = new Map<Name, unknown>();
   function run<N extends Name>(
     name: N,
     args: Record<string, never>,
@@ -68,9 +68,8 @@ export function bindTools(facts: Evidence) {
       Reflect.ownKeys(args).length
     )
       throw new Error('Invalid support tool call');
-    const result = entry.read(facts);
-    calls.push(entry.name);
-    return result;
+    if (!results.has(entry.name)) results.set(entry.name, entry.read(facts));
+    return results.get(entry.name);
   }
-  return { run, used: () => calls.slice() };
+  return { run, used: () => [...results.keys()] };
 }

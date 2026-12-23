@@ -1,5 +1,6 @@
 import { arrivalRange, type Evidence } from './evidence.ts';
 import type { classify } from './delay.ts';
+import type { Plan } from './plan.ts';
 import type { bindTools } from './tools.ts';
 
 export const intents = [
@@ -120,8 +121,15 @@ function estimate(eta: Evidence['eta']) {
   );
 }
 // Only closed, server-selected phrases and typed facts can reach the customer.
-export function answer(question: string, tools: ReturnType<typeof bindTools>) {
-  const intent = intentFor(question);
+export function answer(
+  question: string,
+  tools: ReturnType<typeof bindTools>,
+  plan?: Plan,
+) {
+  const intent = plan?.intent ?? intentFor(question);
+  const selected = (claim: Plan['claims'][number]) =>
+    plan?.claims.includes(claim);
+
   const { run } = tools;
   const order = run('get_order_status', {});
   const eta = run('get_delivery_eta', {});
@@ -153,6 +161,29 @@ export function answer(question: string, tools: ReturnType<typeof bindTools>) {
     CANCELLED: 'Your order was cancelled.',
   }[eta.stage];
   const parts = [summary];
+  if (
+    selected('TIMELINE') &&
+    eta.stage !== 'DELIVERED' &&
+    eta.stage !== 'CANCELLED'
+  ) {
+    const pickup = run('get_order_timeline', {}).events.some(
+      (e) => e.status === 'PICKED_UP',
+    );
+    if (!pickup && eta.stage !== 'TO_RESTAURANT')
+      parts.push('Pickup has not been recorded.');
+  }
+  if (
+    selected('DISPATCH') &&
+    !dispatch &&
+    eta.stage !== 'TO_RESTAURANT' &&
+    eta.stage !== 'CANCELLED' &&
+    eta.stage !== 'DELIVERED'
+  ) {
+    const assignment = run('get_dispatch_history', {});
+    parts.push(
+      assignment.active ? 'A rider is assigned.' : 'No rider is assigned.',
+    );
+  }
   if (intent === 'PAYMENT_STATUS' && eta.stage !== 'AWAITING_PAYMENT')
     parts.push(payment);
   if (intent === 'UNKNOWN')
@@ -185,12 +216,17 @@ export function answer(question: string, tools: ReturnType<typeof bindTools>) {
         parts.push(
           'Recent updates show little movement. The cause is unknown.',
         );
+      else if (selected('LOCATION'))
+        parts.push(
+          'The rider has a recent location update. I cannot confirm continuous movement.',
+        );
     }
-    if (intent === 'DELAY_REASON') {
+    if (intent === 'DELAY_REASON' || selected('DELAY')) {
       const detail = explanation(delay, dispatch);
       if (detail) parts.push(detail);
     }
     if (
+      selected('ETA') ||
       intent === 'DELIVERY_ETA' ||
       (intent === 'WHERE_IS_ORDER' && eta.stage === 'TO_CUSTOMER')
     )
@@ -203,7 +239,7 @@ export function answer(question: string, tools: ReturnType<typeof bindTools>) {
     intent,
     eta,
     delay: { code: delay.code, is_delayed: delay.is_delayed },
-    mode: 'DETERMINISTIC' as const,
+    mode: plan ? ('AI_ASSISTED' as const) : ('DETERMINISTIC' as const),
     tools_used: tools.used(),
     as_of: order.as_of,
   };

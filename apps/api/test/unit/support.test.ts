@@ -2,78 +2,8 @@ import { expect, it } from 'vitest';
 import { answer, intentFor } from '../../src/support/answer.ts';
 import { bindTools, definitions } from '../../src/support/tools.ts';
 import { classify } from '../../src/support/delay.ts';
-import { evidence, elapsed, arrivalRange } from '../../src/support/evidence.ts';
-import type { OrderStatus } from '../../src/orders/model.ts';
-import type { EtaEvidence } from '../../src/eta/estimate.ts';
-
-const now = '2026-12-22T10:00:00Z';
-const ago = (seconds: number) =>
-  new Date(Date.parse(now) - seconds * 1000).toISOString();
-function facts(
-  status: OrderStatus,
-  seconds: number,
-  options: {
-    pending?: boolean;
-    assigned?: boolean;
-    expired?: number;
-    stale?: number;
-    stationary?: number;
-    missing?: boolean;
-  } = {},
-) {
-  const {
-    pending,
-    assigned,
-    expired = 0,
-    stale,
-    stationary,
-    missing,
-  } = options;
-  const start = ago(seconds);
-  const eta_evidence: EtaEvidence = {
-    createdAt: ago(900),
-    paidAt: pending || missing ? null : start,
-    assignedAt: assigned ? start : null,
-    deliveryMeters: 1000,
-    riderLegMeters: 500,
-    gps:
-      !assigned || missing
-        ? 'MISSING'
-        : stale !== undefined && stale >= 60
-          ? 'OFFLINE'
-          : 'FRESH',
-    movementAt: ago(stationary ?? 0),
-    speedMps: null,
-    speedSamples: 0,
-    multipleAssignments: false,
-  };
-  return evidence({
-    id: 'order',
-    active: true,
-    refund_required: status === 'CANCELLED' && !pending,
-    receipt: assigned && !missing ? new Date(ago(stale ?? 0)) : null,
-    dispatch: {
-      offers: expired + Number(!!assigned),
-      expired,
-      pending: false,
-      searching: status === 'READY' && !assigned,
-      truncated: false,
-    },
-    state: {
-      status,
-      version: 1,
-      payment_status: pending ? 'PENDING' : 'SUCCEEDED',
-      offer_id: null,
-      rider_id: null,
-      location: null,
-      location_revision: null,
-      fresh_for_ms: null,
-      server_time: now,
-      history: missing ? [] : [{ sequence: 1, status, occurred_at: start }],
-      eta_evidence,
-    },
-  });
-}
+import { elapsed, arrivalRange } from '../../src/support/evidence.ts';
+import { facts, now, ago } from '../support/facts.ts';
 it.each([
   ['Where is my order?', 'WHERE_IS_ORDER'],
   [' Where’s MY   Food?!', 'WHERE_IS_ORDER'],
