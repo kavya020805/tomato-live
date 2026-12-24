@@ -21,9 +21,13 @@ UNION ALL
 SELECT statement_timestamp(),'order',o.id,ST_Y(o.pickup_location::geometry),ST_X(o.pickup_location::geometry),
   q.next_attempt_at<=statement_timestamp(),
   greatest(0,floor(extract(epoch FROM statement_timestamp()-q.created_at)))::int,NULL,NULL
-FROM dispatch_requests q JOIN orders o ON o.id=q.order_id
+FROM dispatch_requests q
+JOIN LATERAL (
+  SELECT id,pickup_location FROM orders
+  WHERE id=q.order_id AND status='READY' AND payment_status='SUCCEEDED' AND version=q.ready_sequence
+  OFFSET 0
+) o ON true
 WHERE q.invalidated_at IS NULL AND q.assigned_at IS NULL
-  AND o.status='READY' AND o.payment_status='SUCCEEDED' AND o.version=q.ready_sequence
   AND NOT EXISTS (SELECT FROM dispatch_offers d WHERE d.order_id=q.order_id
     AND d.slot_limit IS NOT NULL AND d.state='PENDING' AND d.expires_at>statement_timestamp())
 UNION ALL

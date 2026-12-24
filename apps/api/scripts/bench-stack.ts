@@ -61,8 +61,10 @@ export async function start(
   embedded = true,
   batching = false,
   measureQueries = false,
+  surge?: boolean,
 ) {
-  if (measureQueries) image = 'tomato-live-api:phase8b';
+  if (surge !== undefined) image = 'tomato-live-api:phase9';
+  else if (measureQueries) image = 'tomato-live-api:phase8b';
   else if (batching) image = 'tomato-live-api:phase8a';
   const endpoint = docker(
     'context',
@@ -128,6 +130,8 @@ export async function start(
       '-e',
       'BATCHING_ENABLED=' + batching,
       '-e',
+      'SURGE_ENABLED=' + (surge ?? false),
+      '-e',
       'LOG_LEVEL=debug',
       image,
     );
@@ -144,18 +148,29 @@ export async function start(
 export type Db = Awaited<ReturnType<typeof start>>;
 export type Actor = { id: string; token: string };
 
-export function launchWorker(batching = false) {
+export function launchWorker(
+  batching = false,
+  surge = false,
+  nameOverride = worker,
+  lanes = 2,
+) {
   docker(
     'run',
     '-d',
     '--network',
     name,
     '--name',
-    worker,
+    nameOverride,
+    '-e',
+    'DISPATCH_WORKER_CONCURRENCY=' + lanes,
     '-e',
     'DATABASE_URL',
     '-e',
     'BATCHING_ENABLED=' + batching,
+    '-e',
+    'SURGE_ENABLED=' + surge,
+    '-e',
+    'LOG_LEVEL=debug',
     image,
     'node',
     'apps/api/dist/worker.js',
@@ -165,13 +180,12 @@ export function finish(
   report: Record<string, unknown>,
   errors: Record<string, number>,
   standalone = false,
+  additionalWorkers: string[] = [],
 ) {
   for (const args of [
-    ...[...apis, ...(standalone ? [worker] : [])].map((api) => [
-      'rm',
-      '-fv',
-      api,
-    ]),
+    ...[...apis, ...additionalWorkers, ...(standalone ? [worker] : [])].map(
+      (api) => ['rm', '-fv', api],
+    ),
     ['rm', '-fv', postgres],
     ['network', 'rm', name],
   ]) {

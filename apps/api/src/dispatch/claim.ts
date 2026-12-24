@@ -2,8 +2,9 @@ import { sql, type Transaction } from 'kysely';
 import type { DatabaseTables } from '../db/database.ts';
 import { fresh, type Snapshot } from '../surge/policy.ts';
 
-const eligible = sql`q.invalidated_at IS NULL AND q.assigned_at IS NULL AND q.next_attempt_at <= statement_timestamp()
-  AND o.status='READY' AND o.payment_status='SUCCEEDED' AND o.version=q.ready_sequence`;
+const dueRequest = sql`q.invalidated_at IS NULL AND q.assigned_at IS NULL AND q.next_attempt_at <= statement_timestamp()`;
+const readyOrder = sql`o.status='READY' AND o.payment_status='SUCCEEDED' AND o.version=q.ready_sequence`;
+const eligible = sql`${dueRequest} AND ${readyOrder}`;
 type Job = {
   id: string;
   boost?: number;
@@ -29,9 +30,9 @@ export const cleanupQuery = sql<Job>`
 export function priorityQuery(priority: Map<string, number>) {
   return sql<Job>`
     WITH due AS MATERIALIZED (
-      SELECT q.order_id,q.created_at,q.next_attempt_at
-      FROM dispatch_requests q JOIN orders o ON o.id=q.order_id
-      WHERE ${eligible}
+      SELECT q.order_id,q.created_at,q.next_attempt_at,q.ready_sequence
+      FROM dispatch_requests q
+      WHERE ${dueRequest}
       ORDER BY q.next_attempt_at,q.created_at,q.order_id LIMIT 128
     ), boosts AS (
       SELECT * FROM unnest(${[...priority.keys()]}::uuid[],${[...priority.values()]}::int[]) AS b(id,seconds)
@@ -40,6 +41,8 @@ export function priorityQuery(priority: Map<string, number>) {
       extract(epoch FROM statement_timestamp()-q.created_at)::float8 AS wait_seconds,
       o.id<>(SELECT order_id FROM due ORDER BY next_attempt_at,created_at,order_id LIMIT 1) AS changed
     FROM due q JOIN orders o ON o.id=q.order_id LEFT JOIN boosts b ON b.id=o.id
+    -- Keep the lock on the outer order and give the planner a bounded key lookup.
+    WHERE o.id=ANY(ARRAY(SELECT order_id FROM due)) AND ${readyOrder}
     ORDER BY q.created_at-make_interval(secs=>coalesce(b.seconds,0)),q.created_at,q.order_id
     LIMIT 1 FOR UPDATE OF o SKIP LOCKED`;
 }
