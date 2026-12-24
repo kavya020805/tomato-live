@@ -93,6 +93,7 @@ describe('Phase 0 routes', () => {
     expect(Object.keys(document.paths).sort()).toEqual([
       '/api/actors/{id}',
       '/api/admin/delays',
+      '/api/admin/surge',
       '/api/auth/login',
       '/api/auth/me',
       '/api/orders',

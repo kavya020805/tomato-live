@@ -22,6 +22,7 @@ import { registerLocationRoute } from './location/routes.ts';
 import { registerPaymentRoute } from './payments/routes.ts';
 import { registerOrderRoutes } from './orders/routes.ts';
 import { createInference, type InferenceOptions } from './support/inference.ts';
+import { registerSurge } from './surge/routes.ts';
 import { registerSupport } from './support/routes.ts';
 import { TrackingGateway } from './tracking/gateway.ts';
 import { registerTrackingRoute } from './tracking/routes.ts';
@@ -147,6 +148,7 @@ export function createApp(
     routes.register(async (support) =>
       registerSupport(support, database.db, inference),
     );
+    registerSurge(routes, database.db, !!config.dispatch.surge);
     registerLocationRoute(routes, database.db);
     registerTrackingRoute(routes, database.db, tracking);
     routes.register(async (orders) => registerOrderRoutes(orders, database.db));

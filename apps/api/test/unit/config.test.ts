@@ -9,6 +9,7 @@ describe('loadConfig', () => {
     expect(loadConfig(testEnv)).toEqual({
       supportAI: { state: 'disabled' },
       dispatch: {
+        surge: null,
         batching: null,
         enabled: false,
         concurrency: 2,

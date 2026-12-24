@@ -3,6 +3,8 @@ import type { FastifyBaseLogger } from 'fastify';
 import type { Kysely } from 'kysely';
 import type { AppConfig } from '../config.ts';
 import type { DatabaseTables } from '../db/database.ts';
+import { readPressure } from '../surge/evidence.ts';
+import { fresh, type Snapshot } from '../surge/policy.ts';
 import { processOne } from './process.ts';
 
 export function startWorker(
@@ -13,6 +15,39 @@ export function startWorker(
   const { concurrency, pollMs, radius } = config;
   const controller = new AbortController();
   const { signal } = controller;
+  let snapshot: Snapshot | undefined;
+  async function refresh(interval: number) {
+    while (!signal.aborted) {
+      const started = performance.now();
+      try {
+        snapshot = fresh(await readPressure(db));
+        if (!snapshot) throw new Error('Stale pressure');
+        log.info(
+          {
+            surge: {
+              refreshMs: performance.now() - started,
+              zones: snapshot.zones.length,
+              waiting: snapshot.total_waiting_orders,
+              slots: snapshot.unique_available_slots,
+              levels: Object.fromEntries(
+                Array.from(
+                  Map.groupBy(snapshot.zones, (z) => z.level),
+                  ([level, zones]) => [level, zones.length],
+                ),
+              ),
+            },
+          },
+          'Pressure refreshed',
+        );
+      } catch {
+        snapshot = undefined;
+        log.warn({ surge: { fallback: 'refresh' } }, 'Pressure unavailable');
+      }
+      await wait(interval, undefined, { signal }).catch((error: unknown) => {
+        if (!signal.aborted) throw error;
+      });
+    }
+  }
   async function run(lane: number) {
     let delay = pollMs;
     while (!signal.aborted) {
@@ -22,6 +57,10 @@ export function startWorker(
           radius,
           config.batching,
           (batching) => log.info({ batching }, 'Batch preview'),
+          {
+            snapshot: fresh(snapshot),
+            observe: (surge) => log.debug({ lane, surge }, 'Dispatch decision'),
+          },
         );
         delay = pollMs;
         if (outcome !== 'idle') {
@@ -41,6 +80,7 @@ export function startWorker(
   }
   log.info({ concurrency, pollMs, radius }, 'Dispatch worker started');
   const lanes = Array.from({ length: concurrency }, (_, i) => run(i));
+  if (config.surge) lanes.push(refresh(config.surge.refreshMs));
   return {
     async stop() {
       controller.abort();

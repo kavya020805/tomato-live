@@ -136,10 +136,15 @@ export function batchingConfig(env: NodeJS.ProcessEnv) {
 }
 
 export function dispatchConfig(env: NodeJS.ProcessEnv) {
+  const surge = env.SURGE_ENABLED ?? 'false';
+  if (surge !== 'true' && surge !== 'false')
+    throw new ConfigError('SURGE_ENABLED must be true or false.');
+  const refreshMs = integer(env, 'SURGE_REFRESH_MS', 3000, 2000, 5000);
   const enabled = env.DISPATCH_WORKER_ENABLED ?? 'false';
   if (enabled !== 'false' && enabled !== 'true')
     throw new ConfigError('DISPATCH_WORKER_ENABLED must be true or false.');
   return {
+    surge: surge === 'true' ? { refreshMs } : null,
     batching: batchingConfig(env),
     enabled: enabled === 'true',
     concurrency: integer(env, 'DISPATCH_WORKER_CONCURRENCY', 2, 1, 4),

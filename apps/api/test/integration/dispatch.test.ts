@@ -4,12 +4,17 @@ import {
   type StartedPostgreSqlContainer,
 } from '@testcontainers/postgresql';
 import { sql } from 'kysely';
-import { afterAll, beforeAll, beforeEach, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { reconcile } from '../../scripts/reconcile.ts';
 import { createApp } from '../../src/app.ts';
 import { loadConfig } from '../../src/config.ts';
 import { openDatabase } from '../../src/db/database.ts';
 import { createMigrator, migrateToLatest } from '../../src/db/migrations.ts';
+import * as evidence from '../../src/surge/evidence.ts';
+import { readPressure } from '../../src/surge/evidence.ts';
+import { claim } from '../../src/dispatch/claim.ts';
+import { acceptOffer } from '../../src/dispatch/accept.ts';
+import { defaults } from '../../src/batching/planner.ts';
 import { processOne } from '../../src/dispatch/process.ts';
 import { startWorker } from '../../src/dispatch/worker.ts';
 import { issueToken } from '../../src/identity/auth.ts';
@@ -456,6 +461,7 @@ it.each([
       write: (line) => errors.push(line),
     });
     const config = {
+      surge: null,
       batching: null,
       enabled: true,
       concurrency: 2,
@@ -569,4 +575,344 @@ it('rejects conflicting direct writes even without the worker lock protocol', as
   await expect(attempt(next!, 3, 2)).rejects.toMatchObject({ code: '23514' });
   await expect(attempt(next!, 3, 3)).rejects.toMatchObject({ code: '23503' });
   expect(await history()).toHaveLength(1);
+});
+async function contested(seconds = 10, capacity = 1) {
+  const actors = await seedDispatch(db, 1, capacity);
+  const [normal, ...hot] = await readyOrders(db, 9);
+  await sql`UPDATE rider_locations SET position=ST_Point(0.01,0,4326)::geography;
+  UPDATE orders SET pickup_location=ST_Point(0.001,0,4326)::geography`.execute(
+    db,
+  );
+  await sql`UPDATE orders SET pickup_location=ST_Point(0.028,0,4326)::geography WHERE id=${normal}`.execute(
+    db,
+  );
+  await sql`UPDATE dispatch_requests SET created_at=created_at-make_interval(secs=>${seconds}),next_attempt_at=next_attempt_at-make_interval(secs=>${seconds}) WHERE order_id=${normal}`.execute(
+    db,
+  );
+  return { ...actors, normal: normal!, hot };
+}
+const surgeTick = async (
+  pool = db,
+  snapshot?: Awaited<ReturnType<typeof readPressure>>,
+) =>
+  processOne(pool, 3000, null, undefined, {
+    snapshot: snapshot ?? (await readPressure(pool)),
+    observe: () => {},
+  });
+
+it.each([false, true])(
+  'changes contested selection only with surge %s',
+  async (enabled) => {
+    const { normal, hot, riders } = await contested();
+    const snapshot = await readPressure(db);
+    expect(snapshot.zones.map((z) => z.level).sort()).toEqual([
+      'CRITICAL',
+      'NORMAL',
+    ]);
+    expect(snapshot.unique_available_slots).toBe(1);
+    expect(await (enabled ? surgeTick() : tick())).toBe('offered');
+    expect(await history()).toMatchObject([
+      { order_id: enabled ? hot[0] : normal, rider_id: riders[0] },
+    ]);
+    expect((await readPressure(db)).unique_available_slots).toBe(0);
+  },
+);
+
+it.each([30, 31, 60])(
+  'protects older normal demand at %i seconds',
+  async (seconds) => {
+    const { normal } = await contested(seconds);
+    await surgeTick();
+    expect(await history()).toMatchObject([{ order_id: normal }]);
+  },
+);
+
+it('does not bypass retry deadlines or locked priority work', async () => {
+  const { hot } = await contested();
+  await sql`UPDATE dispatch_requests SET next_attempt_at=statement_timestamp()+interval '1 hour' WHERE order_id=${hot[0]}`.execute(
+    db,
+  );
+  const snapshot = await readPressure(db);
+  expect(snapshot.zones.find((z) => z.level === 'CRITICAL')).toMatchObject({
+    waiting_orders: 8,
+    due_orders: 7,
+  });
+  await db.transaction().execute(async (tx) => {
+    await sql`SELECT id FROM orders WHERE id=${hot[1]} FOR UPDATE`.execute(tx);
+    expect(await surgeTick(other, snapshot)).toBe('offered');
+  });
+  expect(await history()).toMatchObject([{ order_id: hot[2] }]);
+});
+
+it('releases an expired slot first even with new work and a still-valid snapshot', async () => {
+  const { hot } = await contested();
+  const snapshot = await readPressure(db);
+  await surgeTick(db, snapshot);
+  await expire();
+  expect((await readPressure(db)).unique_available_slots).toBe(0);
+  expect(await surgeTick(other, snapshot)).toBe('expired');
+  expect(await history()).toMatchObject([
+    { order_id: hot[0], state: 'EXPIRED', slot_limit: null },
+  ]);
+  expect((await readPressure(db)).unique_available_slots).toBe(1);
+  // The expired order still has a rider-specific cooldown.
+  expect(await surgeTick()).toBe('unavailable');
+  expect(await surgeTick()).toBe('offered');
+  expect((await history())[1]?.order_id).toBe(hot[1]);
+});
+
+it('falls back on stale evidence and on malformed advisory input', async () => {
+  for (const stale of [true, false]) {
+    await reset();
+    const { normal } = await contested();
+    const snapshot = await readPressure(db);
+    if (stale) snapshot.started -= 6000;
+    else snapshot.priority.set('invalid', 30);
+    expect(await surgeTick(db, snapshot)).toBe('offered');
+    expect(await history()).toMatchObject([{ order_id: normal }]);
+  }
+});
+
+it('tracks movement, GPS cutoff, deactivation and actual remaining capacity', async () => {
+  const { riders } = await contested(1, 3);
+  await surgeTick();
+  const offer = (await history())[0]!;
+  expect((await readPressure(db)).unique_available_slots).toBe(2);
+  await acceptOffer(db, offer.rider_id, offer.offer_id, null, () => {});
+  expect(await readPressure(db)).toMatchObject({
+    unique_available_slots: 2,
+    total_waiting_orders: 8,
+  });
+  await sql`UPDATE rider_locations SET position=ST_Point(10,0,4326)::geography`.execute(
+    db,
+  );
+  expect((await readPressure(db)).zones.every((z) => z.no_supply)).toBe(true);
+  await sql`UPDATE rider_locations SET received_at=statement_timestamp()-interval '60 seconds'`.execute(
+    db,
+  );
+  expect((await readPressure(db)).online_riders).toBe(0);
+  await sql`UPDATE rider_locations SET received_at=statement_timestamp()`.execute(
+    db,
+  );
+  expect((await readPressure(db)).online_riders).toBe(1);
+  await sql`UPDATE actors SET active=false WHERE id=${riders[0]}`.execute(db);
+  expect((await readPressure(db)).online_riders).toBe(0);
+});
+
+it('leaves a no-supply area on backoff and serves the next reachable order', async () => {
+  const { normal } = await contested(31);
+  await sql`UPDATE orders SET pickup_location=ST_Point(10,0,4326)::geography WHERE id=${normal}`.execute(
+    db,
+  );
+  expect(await surgeTick()).toBe('unavailable');
+  expect(await surgeTick()).toBe('offered');
+  expect((await history())[0]?.order_id).not.toBe(normal);
+});
+
+it('survives simultaneous claims and cancellation with the same pressure evidence', async () => {
+  const { admin, hot } = await contested(1, 2);
+  const snapshot = await readPressure(db);
+  await Promise.all([
+    surgeTick(db, snapshot),
+    surgeTick(other, snapshot),
+    transitionOrder(
+      other,
+      hot[0]!,
+      { ...admin, active: true, created_at: new Date() },
+      'CANCELLED',
+      'Closed',
+    ),
+  ]);
+  const live = (await history()).filter((row) => row.slot_limit !== null);
+  expect(live.length).toBeLessThanOrEqual(2);
+  expect(live.every((row) => row.order_id !== hot[0])).toBe(true);
+  expect(new Set(live.map((row) => row.slot)).size).toBe(live.length);
+  expect((await readPressure(db)).total_waiting_orders).toBe(8 - live.length);
+});
+
+it('forms a compatible batch with surge enabled and restores supply after delivery', async () => {
+  const { hot, riders } = await contested(1, 2);
+  await sql`UPDATE orders SET delivery_location=ST_Point(0.01,0,4326)::geography`.execute(
+    db,
+  );
+  const snapshot = await readPressure(db);
+  for (let i = 0; i < 2; i++)
+    expect(
+      await processOne(db, 3000, defaults, undefined, {
+        snapshot,
+        observe: () => {},
+      }),
+    ).toBe('offered');
+  for (const offer of await history())
+    await acceptOffer(db, offer.rider_id, offer.offer_id, defaults, () => {});
+  expect(
+    await db.selectFrom('rider_routes').selectAll().execute(),
+  ).toHaveLength(1);
+  const rider = {
+    id: riders[0]!,
+    role: 'RIDER' as const,
+    active: true,
+    created_at: new Date(),
+    eval_batch_id: null,
+  };
+  await transitionOrder(db, hot[0]!, rider, 'PICKED_UP');
+  await transitionOrder(db, hot[0]!, rider, 'DELIVERED');
+  expect((await readPressure(db)).unique_available_slots).toBe(1);
+});
+
+it('restricts aggregate evidence to admins and validates filters and pagination', async () => {
+  const { admin, riders, customer, hot } = await contested();
+  const query = (token?: string, filter = '') =>
+    app.inject({
+      method: 'GET',
+      url: '/api/admin/surge' + filter,
+      headers: token ? { authorization: 'Bearer ' + token } : {},
+    });
+  const token = issueToken(app.jwt, admin);
+  expect((await query()).statusCode).toBe(401);
+  expect((await query(riderToken(riders[0]!))).statusCode).toBe(403);
+  expect(
+    (await query(issueToken(app.jwt, { id: customer, role: 'CUSTOMER' })))
+      .statusCode,
+  ).toBe(403);
+  for (const filter of [
+    '?limit=51',
+    '?level=other',
+    '?after=abc',
+    '?other=1',
+    '?limit=1&limit=2',
+  ])
+    expect((await query(token, filter)).statusCode).toBe(400);
+  const first = await query(token, '?limit=1');
+  expect(first.headers['cache-control']).toBe('no-store');
+  expect(first.json()).toMatchObject({
+    total_waiting_orders: 9,
+    unique_available_slots: 1,
+    enabled: false,
+  });
+  for (const id of [...hot, ...riders, customer])
+    expect(first.body).not.toContain(id);
+  const second = await query(token, '?after=' + first.json().next_after);
+  expect(second.json().next_after).toBeNull();
+  expect(second.json().zones[0].zone_id).not.toBe(
+    first.json().zones[0].zone_id,
+  );
+  expect((await query(token, '?level=CRITICAL')).json().zones).toHaveLength(1);
+  await sql`UPDATE dispatch_requests SET invalidated_at=statement_timestamp()`.execute(
+    db,
+  );
+  expect((await query(token)).json().zones).toEqual([]);
+});
+
+it('reads and claims under restricted runtime privileges', async () => {
+  await contested();
+  await db.transaction().execute(async (tx) => {
+    await sql`CREATE ROLE surge_runtime NOLOGIN;
+      GRANT SELECT,UPDATE ON orders,dispatch_requests TO surge_runtime;
+      GRANT SELECT ON actors,rider_locations,dispatch_offers,rider_profiles TO surge_runtime;
+      SET LOCAL ROLE surge_runtime`.execute(tx);
+    const snapshot = await readPressure(tx);
+    expect(snapshot.priority.size).toBe(8);
+    expect((await claim(tx, snapshot))?.boost).toBe(30);
+  });
+});
+it('falls back when a worker refresh fails and recovers on restart', async () => {
+  await contested();
+  const failed = vi
+    .spyOn(evidence, 'readPressure')
+    .mockRejectedValueOnce(new Error('synthetic failure'));
+  const config = loadConfig({
+    ...testEnv,
+    SURGE_ENABLED: 'true',
+    DISPATCH_POLL_INTERVAL_MS: '50',
+  }).dispatch;
+  const run = async () => {
+    const worker = startWorker(other, config, log);
+    try {
+      await vi.waitFor(async () =>
+        expect((await history()).some((o) => o.slot_limit !== null)).toBe(true),
+      );
+    } finally {
+      await worker.stop();
+    }
+  };
+  try {
+    await run();
+    expect(failed).toHaveBeenCalled();
+  } finally {
+    failed.mockRestore();
+  }
+  await expire();
+  await run();
+  expect((await history()).filter((o) => o.state === 'EXPIRED')).toHaveLength(
+    1,
+  );
+});
+
+it('protects old work during repeated critical arrivals', async () => {
+  const { normal } = await contested(31, 2);
+  for (let i = 0; i < 3; i++) {
+    const arriving = await readyOrders(db, 5);
+    await sql`UPDATE orders SET pickup_location=ST_Point(0.001,0,4326)::geography WHERE id=ANY(${arriving}::uuid[])`.execute(
+      db,
+    );
+    const snapshot = await readPressure(db);
+    expect(snapshot.zones.some((z) => z.level === 'CRITICAL')).toBe(true);
+    await surgeTick(db, snapshot);
+    if (i === 0) expect((await history())[0]?.order_id).toBe(normal);
+  }
+  expect((await history()).length).toBe(2);
+});
+
+it('selects the nearer of two eligible riders for the boosted order', async () => {
+  const { riders } = await seedDispatch(db, 2, 1);
+  const [normal, ...hot] = await readyOrders(db, 9);
+  await sql`UPDATE rider_locations SET position = ST_Point(CASE WHEN rider_id=${riders[0]} THEN 0.019 ELSE 0.009 END,0,4326)::geography`.execute(
+    db,
+  );
+  await sql`UPDATE orders SET pickup_location=ST_Point(CASE WHEN id=${normal} THEN 0.028 ELSE 0.001 END,0,4326)::geography`.execute(
+    db,
+  );
+  await sql`UPDATE dispatch_requests SET created_at=created_at-interval '10 seconds',next_attempt_at=next_attempt_at-interval '10 seconds' WHERE order_id=${normal}`.execute(
+    db,
+  );
+  expect(await surgeTick()).toBe('offered');
+  expect(await history()).toMatchObject([
+    { order_id: hot[0], rider_id: riders[1] },
+  ]);
+});
+
+it('reports unavailable evidence without returning partial data', async () => {
+  const { admin } = await seedDispatch(db, 1);
+  const failed = vi
+    .spyOn(evidence, 'readPressure')
+    .mockRejectedValueOnce(new Error('private fixture failure'));
+  try {
+    const response = await app.inject({
+      method: 'GET',
+      url: '/api/admin/surge',
+      headers: { authorization: 'Bearer ' + issueToken(app.jwt, admin) },
+    });
+    expect(response.statusCode).toBe(503);
+    expect(response.json().error.code).toBe('SURGE_UNAVAILABLE');
+    expect(response.body).not.toContain('private fixture failure');
+  } finally {
+    failed.mockRestore();
+  }
+});
+
+it('bounds the scheduling window and admits a critical order when a predecessor leaves', async () => {
+  await seedDispatch(db, 1, 2);
+  const ids = await readyOrders(db, 136);
+  await sql`UPDATE rider_locations SET position=ST_Point(0.01,0,4326)::geography`.execute(
+    db,
+  );
+  await sql`UPDATE orders SET pickup_location=ST_Point(CASE WHEN id=ANY(${ids.slice(0, 128)}::uuid[]) THEN 0.028 ELSE 0.001 END,0,4326)::geography`.execute(
+    db,
+  );
+  const snapshot = await readPressure(db);
+  expect(snapshot.priority.size).toBe(8);
+  expect(await surgeTick(db, snapshot)).toBe('offered');
+  expect(await surgeTick(db, snapshot)).toBe('offered');
+  expect((await history()).map((o) => o.order_id)).toEqual([ids[0], ids[128]]);
 });

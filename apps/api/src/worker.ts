@@ -3,7 +3,7 @@ import { openDatabase } from './db/database.ts';
 import { startWorker } from './dispatch/worker.ts';
 import { createLogger } from './logger.ts';
 
-const log = createLogger('info');
+const log = createLogger(process.env.LOG_LEVEL === 'debug' ? 'debug' : 'info');
 try {
   const config = dispatchConfig(process.env);
   const db = openDatabase(readDatabaseUrl(process.env.DATABASE_URL), log);
