@@ -111,6 +111,10 @@ The support route authenticates an active customer and binds a persisted order t
 
 Migration `0010_batching` adds a versioned route for two accepted orders. The worker previews the selected rider’s workload. The API confirms a compatible pair in the acceptance transaction. A rider profile lock serializes changes to accepted work, and a partial index permits one active route per rider. The [batching design](docs/BATCHING.md) covers the lock modes, customer delay limits and route recovery. Customer tracking continues using its existing stage model.
 
+## Phase 8B shared delivery estimates
+
+The authorized read joins the active route by rider and computes just the customer's remaining distance and service counts. GET, SSE and support use the same estimator. Migration `0011_route_tracking` sends order UUID wakes for both members, including old membership on removal. No new runtime grants, pool connections or per-ping writes are required. [Evidence and recovery](docs/TRACKING.md#shared-route-changes)
+
 ## Planned system
 
 ```mermaid

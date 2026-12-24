@@ -25,7 +25,7 @@ The probe routes and `/docs/json` are listed in the [README](../README.md#curren
 
 `POST /api/support/ask` accepts exactly `{"order_id":"<uuid>","question":"Where is my order?"}` from the owning CUSTOMER. No query keys, message alias, identity, role, status or tool arguments. Supply a 36-character hyphenated UUID and 1–500 Unicode code points including at least one non-whitespace character in at most 4096 bytes of UTF-8 JSON.
 
-200 returns `order_id`, plain text `answer`, stored `status`, `intent`, tracking-shaped `eta`, `delay` with `code` and nullable boolean `is_delayed`, `mode` (`AI_ASSISTED` or `DETERMINISTIC`), ordered `tools_used` and ISO `as_of`. The ETA omits shared-work diagnostics by returning a null reason for multiple assignments. Timing fields remain heuristic. See [policy and tool schemas](SUPPORT.md).
+200 returns `order_id`, plain text `answer`, stored `status`, `intent`, tracking-shaped `eta`, `delay` with `code` and nullable boolean `is_delayed`, `mode` (`AI_ASSISTED` or `DETERMINISTIC`), ordered `tools_used` and ISO `as_of`. The ETA may include `shared_delivery: true` for a validated shared route. The ETA omits independent shared-work diagnostics by returning a null reason for multiple assignments. Timing fields remain heuristic. See [policy and tool schemas](SUPPORT.md).
 
 Only two completed provider rounds with validated function calls and an evidence-backed plan qualify as `AI_ASSISTED`. For example, “Has someone collected my food yet?” can select `get_order_timeline` and produce “Your order is ready. We are looking for a rider. Pickup has not been recorded.” The `tools_used` list includes the selected tools followed by any further local reads, once per name in first-use order. The server also checks status, ETA and classification for the response fields. Local routing and provider failures return `DETERMINISTIC`. After an external attempt, `as_of` identifies the final authorized snapshot. Loss of access or database failure still produces an HTTP error.
 
@@ -220,6 +220,8 @@ An admin must supply a meaningful cancellation reason. Other eligible actors may
 All routes return `401` for missing or invalid authentication, `400` for invalid path or request data, and generic `500` for unexpected errors. Write routes may return `413` or `415` for body or media type errors. The order payloads, monetary units, limits, role rules, replay status and error semantics above are provisional application defaults.
 
 ## Authenticated order tracking
+
+The customer ETA in GET order, tracking and support can include `shared_delivery: true` for a live route-prefix estimate. The field is absent for direct, unavailable and terminal estimates. The method remains `GEOGRAPHIC_ESTIMATE` with LOW confidence for shared estimates. No partner details or internal route versions are returned. A route-only patch keeps the current cursor. [Calculation and example](ETA.md#confirmed-shared-deliveries)
 
 `GET /api/orders/:id/track` requires an active owning CUSTOMER bearer JWT. Missing, invalid or inactive authentication returns 401. Any other role returns 403. Missing and foreign orders share 404. Invalid input returns 400. Process and actor limits return 429. Tracking reads that fail during admission can return 503.
 

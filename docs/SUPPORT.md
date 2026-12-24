@@ -56,6 +56,8 @@ Thresholds come from the [ETA configuration](../apps/api/src/eta/config.ts) and 
 | Both assigned stages     | A stale receipt (at least 60 seconds) takes priority as `RIDER_OFFLINE`, then `MOVEMENT_STALLED` from fresh estimator evidence (at least 25 seconds since both the stage start and significant movement, capped at 90). These codes describe observations. The delay flag still measures pickup before collection and stays null after pickup. |
 | Other                    | `WITHIN_ALLOWANCE` applies to measurable early acceptance, preparation and fresh pickup stages. `UNKNOWN` covers insufficient evidence and ordinary post-pickup travel without a deadline.                                                                                                                                                     |
 
+For a verified shared estimate, the direct pickup threshold alone cannot establish a delay. At or beyond 135 seconds the classifier returns UNKNOWN with a null delay flag unless higher priority movement evidence applies. Support can explain that its estimate accounts for a shared route. The provider receives only the compact stage and minute range for the ETA tool. Final rendering uses the refreshed owner snapshot and never attributes a delay to a partner.
+
 The newest 100 offers are counted by indexed attempt order with one lookahead. Truncation makes the counts lower bounds. A pending offer must be unexpired. Expiry does not imply rejection. Retry counters cannot establish current eligibility. Historical expiries cannot supersede an active assignment. A missing reading has no receipt age. A stale reading cannot explain why updates stopped. Movement observations give no evidence of traffic, accidents or intent.
 
 ## Operations

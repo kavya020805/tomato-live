@@ -74,6 +74,12 @@ One SQL statement per batch reads ownership, actor activity, order history, acce
 
 At 60 seconds since the server receipt, a missing point or an inactive rider makes location unavailable. The assignment remains. The API uses the database clock and schedules a fresh read at the known deadline from a shared sweep. A valid later ping restores location. Customer deactivation and changes to order eligibility trigger an authorization refresh. A shared sweep requests revalidation every ten seconds. A failed read or 20 seconds without a successful authorization read closes affected streams. JWT expiry stops data immediately with cleanup on the next 250 ms sweep.
 
+### Shared route changes
+
+Migration `0011_route_tracking` wakes both order IDs for active route insertion, revision, retirement or deletion. The trigger uses the old membership on removal and the new membership on formation. PostgreSQL releases the notifications at commit and can fold identical payloads. Each instance invalidates any in-flight read for the affected order and reads current state. The existing rider wake covers independent assignment changes. Periodic reconciliation recovers a missed notification. A route update can emit an ID-free `eta` even with unchanged GPS and lifecycle. Reconnect uses the current authorized snapshot and the existing v1 cursor.
+
+A customer can see the assigned rider's fresh location and their own estimate, including the optional `shared_delivery` flag. The API projects no partner identity, address, stops, coordinates, items, payment, status or ETA. The rider's live movement can indirectly reveal a stop or a travel pattern. A stop at a partner destination can coincide with a real location fix.
+
 ## Bounded execution
 
 - The first admitted tracking request starts one dedicated `LISTEN` client for the API process. It uses the same TLS configuration rules as the pool and reconnects after connection failure with jittered exponential delay starting at 125–250 ms, capped at 5–10 s. Successful registration invalidates in-flight reads and refreshes all watched orders. A shared ten-second reconciliation covers silent outages and missed notifications. The standalone worker uses its ordinary database connection only.

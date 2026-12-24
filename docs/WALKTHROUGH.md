@@ -1,12 +1,22 @@
 # Technical walkthrough
 
+## Phase 8B customer tracking
+
+1. **Why do arrivals differ?** Walk through the [two prefixes](ETA.md#confirmed-shared-deliveries). Each ends at its own handoff and includes service at every preceding stop.
+2. **Why refresh another order?** Accept B on a second API. A's stages can stay fixed while the confirmed path changes. Watch A's `eta` without a new GPS ping.
+3. **Why use NOTIFY?** The trigger sends only IDs at commit. The gateway rereads authorized database state. Reconciliation handles missed wakes, and replay keeps its existing lifecycle cursor.
+4. **What stays private?** Compare the rider route with both customer streams. Only the rider sees the stop list. A shared live position can still reveal movement patterns.
+5. **How do we test savings?** Compare the [matched workloads](BATCHING_BENCHMARK.md) against riders choosing the nearest legal stop. Count each executed leg once and report the planner's sequential comparison separately.
+6. **What happens after cancellation?** The transaction retires the route, releases the cancelled slot and wakes both members. One stream closes. The remaining assignment uses the direct model.
+7. **Why is arrival uncertain?** The model uses geographic distance, recent speed and fixed service time. A slower rider or revised stop order can increase the estimate. Traffic and actual roads are unmeasured.
+
 ## Phase 8A two-order batching
 
 1. **Where does the decision happen?** Show the worker reserving the nearest slot, then accept two offers in reverse order. The second acceptance confirms a compatible pair.
 2. **What earns the savings?** Compare all six routes in the [worked example](BATCHING.md#worked-http-example). The shorter sequential trip already includes both pickups. The selected route saves 2,001.51 m while delaying A by 45 s and B by 75 s.
 3. **Why is there no partner lock cycle?** Each writer locks its own order, then the profile. A fresh read sees its partner. Explain the foreign-key lock compatibility and the single active route index.
 4. **What happens if the rider deviates?** Pick up B first. The plan drops PB, advances its version and recomputes the remaining stops. Delivery or cancellation retires the route and releases one slot.
-5. **What survives restart?** Read the same route ID and version with the owning rider token. Show the independent and empty responses, then explain why customer ETA still uses its existing evidence.
+5. **What survives restart?** Read the same route ID and version with the owning rider token. Show the independent and empty responses, then compare customer ETA before and after retirement.
 
 ## Phase 7C public verification
 
@@ -70,7 +80,7 @@ Seed demo accounts and log in as a customer. Call `/api/auth/me` and read the sa
 7. **What happens when GPS goes stale?** The server receipt reaches 60 seconds, the shared sweep removes the marker and ETA becomes unavailable. Assignment persists and a new valid ping restores both views.
 8. **Why can ETA increase?** A rider can move away, slow down or stall. Each recalculation uses current evidence, so a longer remaining trip can produce a later arrival.
 9. **Why does ETA avoid pool exhaustion?** One query projects scalar distances with authorized state for up to 64 order/customer pairs. Each pair's subscribers share one calculation. The ten-second reconciliation handles time-based changes.
-10. **How could ETA support batching?** Once a route sequence is committed, feed the ordered travel and service legs into the calculation. Today a second active assignment lowers confidence and contributes no other customer data.
+10. **How does ETA support batching?** A confirmed route contributes only the remaining prefix through the customer handoff. A second independent assignment lowers confidence.
 
 ## Phase 5C reliability questions
 

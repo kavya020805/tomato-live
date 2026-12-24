@@ -1,5 +1,9 @@
 # AI usage log
 
+## 24 December 2026 — Phase 8B
+
+Codex extended the shared ETA calculation, tracking evidence and transactional wake-ups. It tested customer isolation and provider refresh with synthetic data and an offline provider fixture, then compared guided and independent simulated travel in disposable Docker stacks. The work used no paid inference or production resources.
+
 ## 24 December 2026 — Phase 8A
 
 Codex implemented the deterministic route planner, migration, dispatch and lifecycle integration, rider endpoint and local tests. Verification used synthetic coordinates, disposable PostgreSQL and Docker, and the existing dispatch workload. The planner uses geographical calculations and makes no model calls.
