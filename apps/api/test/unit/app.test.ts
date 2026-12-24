@@ -103,6 +103,7 @@ describe('Phase 0 routes', () => {
       '/api/riders/{id}/location',
       '/api/riders/{id}/offers',
       '/api/riders/{id}/offers/{offerId}/accept',
+      '/api/riders/{id}/route',
       '/api/support/ask',
       '/health',
       '/ready',

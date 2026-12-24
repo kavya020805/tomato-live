@@ -17,6 +17,7 @@ import { jwtOptions } from './identity/auth.ts';
 import { registerEvaluationRoute } from './identity/evaluation.ts';
 import { registerIdentityRoutes } from './identity/routes.ts';
 import { registerOffers } from './dispatch/routes.ts';
+import { registerRoute } from './batching/routes.ts';
 import { registerLocationRoute } from './location/routes.ts';
 import { registerPaymentRoute } from './payments/routes.ts';
 import { registerOrderRoutes } from './orders/routes.ts';
@@ -142,6 +143,7 @@ export function createApp(
   app.register(async (routes) => {
     await registerIdentityRoutes(routes, database.db);
     registerOffers(routes, database.db, config.dispatch.batching);
+    registerRoute(routes, database.db);
     routes.register(async (support) =>
       registerSupport(support, database.db, inference),
     );

@@ -13,7 +13,7 @@ import {
 type Tx = Transaction<DatabaseTables>;
 export type Observe = (event: Record<string, unknown>) => void;
 
-function point(column: string) {
+export function point(column: string) {
   const geometry = sql.ref(column);
   return sql`json_build_object('lat', ST_Y(${geometry}::geometry), 'lng', ST_X(${geometry}::geometry))`;
 }
