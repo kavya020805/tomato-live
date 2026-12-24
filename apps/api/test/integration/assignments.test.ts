@@ -156,6 +156,7 @@ async function upgrade() {
       direction: 'Up',
       status: 'Success',
     },
+    { migrationName: '0012_rate_limits', direction: 'Up', status: 'Success' },
   ]);
   expect(await migrateToLatest(db)).toEqual({ results: [] });
   expect(await offers()).toEqual(accepted);

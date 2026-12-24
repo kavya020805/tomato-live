@@ -7,8 +7,10 @@ import type { OrderTables } from '../orders/model.ts';
 import type { PaymentTables } from '../payments/model.ts';
 
 import type { RouteTables } from '../batching/model.ts';
+import type { RateLimitTables } from '../rate-limit/store.ts';
 
-export type DatabaseTables = RouteTables &
+export type DatabaseTables = RateLimitTables &
+  RouteTables &
   IdentityTables &
   OrderTables &
   PaymentTables &

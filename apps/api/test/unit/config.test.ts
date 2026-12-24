@@ -22,6 +22,8 @@ describe('loadConfig', () => {
         maxStreams: 512,
         maxStreamsPerActor: 4,
       },
+      rateLimit: { enabled: false, cleanupMs: 60000 },
+      trustedProxies: [],
       host: '127.0.0.1',
       port: 3000,
       databaseUrl: DATABASE_URL,

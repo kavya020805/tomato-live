@@ -1,4 +1,4 @@
-import { isIP } from 'node:net';
+import { isIP, isIPv4 } from 'node:net';
 
 import { defaults } from './batching/planner.ts';
 
@@ -18,6 +18,8 @@ export interface AppConfig {
   supportAI: ReturnType<typeof supportConfig>;
   dispatch: ReturnType<typeof dispatchConfig>;
   tracking: ReturnType<typeof trackingConfig>;
+  rateLimit: ReturnType<typeof rateLimitConfig>;
+  trustedProxies: string[];
   host: string;
   port: number;
   databaseUrl: string;
@@ -95,6 +97,36 @@ function trackingConfig(env: NodeJS.ProcessEnv) {
       20,
     ),
   };
+}
+
+function rateLimitConfig(env: NodeJS.ProcessEnv) {
+  const flag = env.RATE_LIMIT_ENABLED ?? 'false';
+  if (flag !== 'true' && flag !== 'false')
+    throw new ConfigError('RATE_LIMIT_ENABLED must be true or false.');
+  return {
+    enabled: flag === 'true',
+    cleanupMs: integer(env, 'RATE_LIMIT_CLEANUP_SECONDS', 60, 5, 3600) * 1000,
+  };
+}
+
+function trustedProxies(value = '') {
+  const entries = value.split(',').map((entry) => entry.trim());
+  if (entries.length === 1 && !entries[0]) return [];
+  for (const entry of entries) {
+    const [address = '', prefix, extra] = entry.split('/');
+    const bits = Number(prefix ?? 1);
+    if (
+      !isIP(address) ||
+      extra !== undefined ||
+      (prefix !== undefined && !/^[0-9]{1,3}$/.test(prefix)) ||
+      bits < 1 ||
+      bits > (isIPv4(address) ? 32 : 128)
+    )
+      throw new ConfigError(
+        'TRUSTED_PROXIES must be a comma-separated list of IP addresses or CIDR ranges.',
+      );
+  }
+  return entries;
 }
 
 export function batchingConfig(env: NodeJS.ProcessEnv) {
@@ -248,6 +280,8 @@ export function loadConfig(env: NodeJS.ProcessEnv): AppConfig {
     supportAI: supportConfig(env),
     dispatch: dispatchConfig(env),
     tracking: trackingConfig(env),
+    rateLimit: rateLimitConfig(env),
+    trustedProxies: trustedProxies(env.TRUSTED_PROXIES),
     host,
     port,
     databaseUrl: readDatabaseUrl(env.DATABASE_URL),
