@@ -2,7 +2,7 @@
 
 ## 24–25 December 2026 — Phase 9
 
-Codex implemented the geographical pressure calculation, worker priority, ADMIN aggregate route, tests and disposable Docker comparisons. The [measurements](SURGE.md#results) use synthetic orders, signed test payments and actual PostgreSQL deadlines. The scheduler uses deterministic arithmetic and local database evidence. No external model calls or production access were involved.
+Codex implemented the geographical pressure calculation, worker priority, ADMIN aggregate route, tests and disposable Docker comparisons. The [measurements](SURGE.md#results) use synthetic orders, signed test payments and actual PostgreSQL deadlines. The scheduler uses deterministic arithmetic and local database evidence. No external model calls or production access were involved. Claude Code audited the result, fixed the expiry probe fallback and added its regression test.
 
 ## 24 December 2026 — Phase 8B
 
