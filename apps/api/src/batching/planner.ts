@@ -126,6 +126,7 @@ export function plan(
     const delayA = route.deliveryA - directA.duration;
     const delayB = route.deliveryB - directB.duration;
     const saving = baseline - route.distance;
+    const additionalMeters = route.distance - directA.distance;
     const reason = !shared(route.stops)
       ? 'SEQUENTIAL'
       : separation > policy.pickupMeters
@@ -137,7 +138,7 @@ export function plan(
             : saving < policy.savingMeters
               ? 'INSUFFICIENT_SAVINGS'
               : 'COMPATIBLE';
-    return { ...route, delayA, delayB, saving, reason };
+    return { ...route, delayA, delayB, additionalMeters, saving, reason };
   });
   const selected = evaluated
     .filter((r) => r.reason === 'COMPATIBLE')

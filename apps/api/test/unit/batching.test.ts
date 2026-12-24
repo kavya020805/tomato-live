@@ -43,6 +43,7 @@ it('compares six legal routes against the shorter sequential trip', () => {
   expect(result.selected!.delayA).toBeCloseTo(45);
   expect(result.selected!.delayB).toBeCloseTo(75);
   expect(result.selected!.saving).toBeCloseTo(2000);
+  expect(result.selected!.additionalMeters).toBeCloseTo(100);
   expect(plan(start, b, a).selected!.stops).toEqual(['PA', 'PB', 'DB', 'DA']);
 });
 
