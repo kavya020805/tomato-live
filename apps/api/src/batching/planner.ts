@@ -17,7 +17,7 @@ export const defaults = {
   savingMeters: 100,
 };
 export type Policy = typeof defaults;
-type Stop = 'PA' | 'PB' | 'DA' | 'DB';
+export type Stop = 'PA' | 'PB' | 'DA' | 'DB';
 const sequences: Stop[][] = [
   ['PA', 'DA', 'PB', 'DB'],
   ['PA', 'PB', 'DA', 'DB'],

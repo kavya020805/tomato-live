@@ -10,6 +10,8 @@ import * as assignments from './0007-assignments.ts';
 import * as tracking from './0008-tracking.ts';
 import * as eta from './0009-eta.ts';
 
+import * as batching from './0010-batching.ts';
+
 const provider: MigrationProvider = {
   async getMigrations() {
     return {
@@ -26,6 +28,7 @@ const provider: MigrationProvider = {
       '0007_assignments': assignments,
       '0008_tracking': tracking,
       '0009_eta': eta,
+      '0010_batching': batching,
     };
   },
 };

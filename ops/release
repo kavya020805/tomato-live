@@ -38,3 +38,4 @@ done
 touch "releases/$rev/ready"
 ln -sfn "releases/$rev" current
 echo "Active $rev"
+GRANT SELECT, INSERT, UPDATE ON rider_routes TO tomato_api;

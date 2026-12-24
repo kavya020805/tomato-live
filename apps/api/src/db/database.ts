@@ -6,7 +6,10 @@ import type { LocationTables } from '../location/service.ts';
 import type { OrderTables } from '../orders/model.ts';
 import type { PaymentTables } from '../payments/model.ts';
 
-export type DatabaseTables = IdentityTables &
+import type { RouteTables } from '../batching/model.ts';
+
+export type DatabaseTables = RouteTables &
+  IdentityTables &
   OrderTables &
   PaymentTables &
   LocationTables;

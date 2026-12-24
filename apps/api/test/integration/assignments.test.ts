@@ -150,6 +150,7 @@ async function upgrade() {
   expect(locations.rows).toHaveLength(1);
   expect((await migrateToLatest(db)).results).toEqual([
     { migrationName: '0009_eta', direction: 'Up', status: 'Success' },
+    { migrationName: '0010_batching', direction: 'Up', status: 'Success' },
   ]);
   expect(await migrateToLatest(db)).toEqual({ results: [] });
   expect(await offers()).toEqual(accepted);
