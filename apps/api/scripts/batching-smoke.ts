@@ -80,11 +80,14 @@ async function fixture(
   );
   await request(riderPath(rider) + '/location', rider, point(lng + origin.lng));
   const ids: string[] = [];
+  const pending = async () => (await poll(rider)).offers;
   for (const [i, destination] of destinations.entries()) {
     const id = await checkout(customers[i]!, store, false, destination);
     await transition(id, store, 'ACCEPTED');
     await transition(id, store, 'READY');
     ids.push(id);
+    // Establish actual offer order before exercising reverse acceptance.
+    if (i === 0) await until(async () => (await pending())[0]?.order_id === id);
   }
   const read = () =>
     request<{
@@ -95,7 +98,6 @@ async function fixture(
       remaining_meters: number;
       remaining_seconds: number;
     }>(riderPath(rider) + '/route', rider, undefined, { get: true });
-  const pending = async () => (await poll(rider)).offers;
   await until(async () => (await pending()).length === capacity);
   const offers = await pending();
   check((await read()).state === 'NONE', 'pendingPrivacy');
