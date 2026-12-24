@@ -502,6 +502,7 @@ async function measure(database: Db) {
   };
   const partnerPickup = new Map<number, number>();
   const routeChanges: number[] = [];
+  const routeSamples = new Set<number>();
   let lifecycle = 0;
   let etaEvents = 0;
   const etaMovementLatency: number[] = [];
@@ -542,9 +543,13 @@ async function measure(database: Db) {
             changedAt !== undefined &&
             eta.shared_delivery &&
             eta.stage === 'TO_CUSTOMER' &&
-            !precedingPing
+            !routeSamples.has(i)
           ) {
+            // The previous ping may have produced a location without an ETA.
+            // This isolated window starts a second after the last GPS wave.
+            routeSamples.add(i);
             routeChanges.push(performance.now() - changedAt);
+            precedingPing = undefined;
           }
           // Correlate same-stage ETA with the immediately preceding fix only
           // when the DB sample is within one second of the fix's receipt.
@@ -619,8 +624,8 @@ async function measure(database: Db) {
       await batch(riders, async (rider, i) => {
         await transition(partners[i]!, rider, 'DELIVERED');
       });
-      assert.equal(routeChanges.length, processCount);
       report.routeChanges = percentiles(routeChanges);
+      assert.equal(routeChanges.length, processCount);
       report.statements = (
         await sql`SELECT count(*)::int AS fingerprints,sum(calls)::int AS calls,
         sum(calls) FILTER (WHERE query LIKE '%WITH ORDINALITY AS requested%')::int AS state_reads,
