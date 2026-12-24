@@ -249,7 +249,14 @@ export async function transitionOrder(
     .setIsolationLevel('read committed')
     .execute(async (tx) => {
       // Payment and dispatch writers acquire this order lock before related rows.
-      const order = await byId(tx, id).forNoKeyUpdate().executeTakeFirst();
+      const query = byId(tx, id);
+      // Only rider writes and admin cancellation can wait for a profile.
+      // Let a concurrent route insert take its FK lock on this order.
+      const order = await (
+        actor.role === 'RIDER' || actor.role === 'ADMIN'
+          ? query.forNoKeyUpdate()
+          : query.forUpdate()
+      ).executeTakeFirst();
       if (!order) throw missingOrder(actor);
       // A fresh statement sees an acceptance that committed during the order lock wait.
       const assigned =
