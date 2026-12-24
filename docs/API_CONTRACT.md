@@ -33,6 +33,14 @@ Only two completed provider rounds with validated function calls and an evidence
 
 Both routes require a bearer token and return `Cache-Control: no-store`. The existing error envelope includes the request ID. Invalid input returns 400, absent, invalid or inactive authentication 401, prohibited roles 403, and foreign or missing support orders 404. Oversized and unsupported bodies return 413 and 415 respectively. Evaluator confirmation remains open for payloads, tool names, thresholds and codes.
 
+## Surge intelligence
+
+`GET /api/admin/surge` requires an active ADMIN bearer token. The response uses `Cache-Control: no-store` and the standard error envelope. Optional filters are `level` (NORMAL, ELEVATED, HIGH or CRITICAL), `limit` (1–50, default 20) and `after` (exclusive cube ID in lexicographic order). Use the returned `next_after` with the same filters until it is null. Each page reads current data.
+
+The response includes `as_of` in UTC, `snapshot_age_seconds`, `policy_version`, `enabled`, global `total_waiting_orders`, `online_riders`, `unique_available_slots`, `zones` and `next_after`. Each zone contains `zone_id`, `waiting_orders`, `due_orders`, `online_riders`, `effective_available_slots`, `pressure_ratio`, `level`, `no_supply`, `oldest_wait_seconds` and `priority_boost_seconds`. Neighbouring zones can share capacity. The global figures precede filtering. Empty demand returns an empty array. Disabled scheduling returns the same advisory calculation with `enabled` false.
+
+Invalid filters return 400, invalid authentication 401, prohibited roles 403 and unavailable, incomplete or stale evidence 503 with `SURGE_UNAVAILABLE`. See the [worked example](SURGE.md#worked-http-example). Thresholds and the operational payload remain provisional.
+
 ## Implemented identity endpoints
 
 | Method and route        | Request and required access                                                                                              | Responses                                                                                                                                                    |

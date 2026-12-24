@@ -1,5 +1,9 @@
 # AI usage log
 
+## 24–25 December 2026 — Phase 9
+
+Codex implemented the geographical pressure calculation, worker priority, ADMIN aggregate route, tests and disposable Docker comparisons. The [measurements](SURGE.md#results) use synthetic orders, signed test payments and actual PostgreSQL deadlines. The scheduler uses deterministic arithmetic and local database evidence. No external model calls or production access were involved.
+
 ## 24 December 2026 — Phase 8B
 
 Codex extended the shared ETA calculation, tracking evidence and transactional wake-ups. It tested customer isolation and provider refresh with synthetic data and an offline provider fixture, then compared guided and independent simulated travel in disposable Docker stacks. The work used no paid inference or production resources.

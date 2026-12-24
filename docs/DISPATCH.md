@@ -2,6 +2,8 @@
 
 Use the existing READY handoff as a due-time queue. The HTTP transaction records intent and returns. Network calls, spatial ranking and rider contention stay out of checkout and status changes. PostgreSQL already owns the order, history and capacity, so a single commit can acknowledge work and reserve a slot. There is no external acknowledgement gap or lease to recover.
 
+Phase 9 optionally [ranks due orders by pressure](SURGE.md#policy-and-fairness). With a fresh snapshot, the worker claims due expirations first and considers up to 128 due orders for bounded priority. The same post-lock checks apply. The original due-time ordering is the default and fallback.
+
 ## Lock order
 
 | Operation          | First                                      | Second                        | Then                                                                    |

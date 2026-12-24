@@ -1,5 +1,16 @@
 # Technical walkthrough
 
+## Phase 9 surge-aware assignment
+
+1. **How is demand measured?** Group paid READY pickups with open requests and no valid pending offer into [kilometre cubes](SURGE.md#demand-and-supply). A future retry still contributes demand.
+2. **Why count slots?** A rider with capacity two and one reservation contributes one free slot. An overdue offer occupies its slot until release commits.
+3. **How does surge change assignment?** Compare the [first 200 offers](SURGE.md#results). The worker selects an order first, then asks the existing reservation query for its nearest eligible rider.
+4. **How is proximity preserved?** PostGIS checks the exact pickup and configured radius. Rotation, cooldown, fresh GPS and available capacity still apply.
+5. **How does aging protect old work?** The maximum advantage is 30 seconds. A normal order at least that much older wins a comparison with new critical work. The original READY clock survives retries.
+6. **How do expired offers recover?** A dedicated claim checks expiry first. The worker locks the order, rechecks its request and commits release before matching again.
+7. **What if pressure fails?** Workers use the original due queue and retry the refresh. The admin route returns 503 for unavailable evidence.
+8. **Why can results vary?** Worker races, GPS changes, retry jitter and expiry move individual orders between waves. Compare fixed cohorts and include the older group's wait.
+
 ## Phase 8B customer tracking
 
 1. **Why do arrivals differ?** Walk through the [two prefixes](ETA.md#confirmed-shared-deliveries). Each ends at its own handoff and includes service at every preceding stop.

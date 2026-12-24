@@ -10,6 +10,8 @@ Support answers use the local renderer by default. For hosted tool selection, se
 
 Optional [two-order batching](docs/BATCHING.md) adds rider guidance and customer-specific ETA for compatible assignments. The public release predates batching. Set `BATCHING_ENABLED=true` on the API and worker after migration. The default is off. Run the isolated `pnpm batching:smoke` after building `tomato-live-api:phase8a`.
 
+Optional [surge-aware dispatch](docs/SURGE.md) prioritises waiting orders by nearby free capacity before the worker selects the nearest eligible rider. Set `SURGE_ENABLED=true` on the API and worker to enable it locally. The ADMIN `GET /api/admin/surge` endpoint reports aggregate demand in either mode. Phase 9 is disabled by default and the public release predates it.
+
 ## Local setup
 
 Use Node.js `24.24.0` from `.node-version`, pnpm `10.34.10` from `package.json`, and Docker with Linux containers and Compose. On a machine with several Node installations, select the pinned version in your current shell. Corepack can run the pinned pnpm without installing a global shim.

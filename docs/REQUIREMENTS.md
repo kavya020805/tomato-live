@@ -30,6 +30,10 @@
 | Product     | Premium responsive operations dashboard with a real map, live riders and data-backed metrics. Customer tracking, restaurant and rider workflows, and accessible, polished UI.                                                 |
 | Engineering | Docker deployment, persistent data, CI, structured logging, health and readiness, graceful shutdown, reproducible setup, documentation, AI usage log and walkthrough. Keep credentials out of the repository and git history. |
 
+## Phase 9 surge verification
+
+B2 uses [pressure-aware queue selection](SURGE.md) under shared capacity contention while M3 and M4 govern each reservation. The provisional thresholds and acceptable trade-off for older orders remain open for evaluator feedback.
+
 ## Phase 5B delivery verification
 
 M2, M4 and G1 extend through [offer acceptance](API_CONTRACT.md#offer-acceptance), active assignment access, pickup, delivery and pre-pickup cancellation. Verify database deadlines after lock waits, active retries, rollback, restart and independent capacity-two releases across pools. The [focused workload](DISPATCH.md#capacity-reuse-on-22-december-2026) must deliver all 300 orders through 200 slots with zero duplicates, lost orders or residual occupancy. The two-minute G2 simulator remains open.

@@ -115,6 +115,10 @@ Migration `0010_batching` adds a versioned route for two accepted orders. The wo
 
 The authorized read joins the active route by rider and computes just the customer's remaining distance and service counts. GET, SSE and support use the same estimator. Migration `0011_route_tracking` sends order UUID wakes for both members, including old membership on removal. No new runtime grants, pool connections or per-ping writes are required. [Evidence and recovery](docs/TRACKING.md#shared-route-changes)
 
+## Phase 9 geographic pressure
+
+Each enabled worker process shares one bounded [pressure snapshot](docs/SURGE.md) across its lanes. A separate database read aggregates current pickups and unoccupied slots. The claim prioritises due expirations and ranks a bounded queue window before acquiring one order lock. Admin reads use fresh evidence. The existing profile locks, live slot constraints and batch acceptance remain authoritative.
+
 ## Planned system
 
 ```mermaid

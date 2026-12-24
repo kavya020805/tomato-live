@@ -231,6 +231,10 @@ Drain older APIs and workers before applying migrations through `0007_assignment
 - For independent operation disable embedded polling and run `node apps/api/dist/worker.js` from the same image with `DATABASE_URL` and the tuning values. This entry point always runs dispatch and needs no signing secrets. Allow for its own ten-connection pool.
 - SIGTERM interrupts idle waits, drains active transactions and closes the pool. Abrupt exit leaves committed requests recoverable. Monitor open requests with `assigned_at IS NULL AND invalidated_at IS NULL`. Count occupied slots with `slot_limit IS NOT NULL`. Investigate prolonged offline assignments manually before any intervention. Never clear an assigned slot just because its original deadline passed.
 
+## Phase 9 dispatch configuration
+
+The production Compose file passes `SURGE_ENABLED` (default false) and `SURGE_REFRESH_MS` (default 3000, range 2000–5000 milliseconds). Keep flags consistent across APIs and standalone workers. The [pressure read](SURGE.md) uses existing grants and the existing pool. In combined mode allow one additional transient connection for the refresh, leaving five of ten with four busy lanes. Monitor refresh failures, age, expiry delay and waiting by cohort before enabling. Disable the flag to restore baseline priority. This phase stays local.
+
 ## SSE and frontend
 
 - Budget one additional session for each API process that serves tracking. Use a direct connection or a verified session-preserving proxy for `LISTEN`. Transaction and statement poolers cannot provide persistent channel subscriptions. If the ordinary `DATABASE_URL` uses a transaction pooler, set `TRACKING_DATABASE_URL` to a verified direct URL for the same database, preserving the TLS configuration above. Standalone workers open no tracking listener.
