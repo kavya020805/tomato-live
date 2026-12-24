@@ -120,13 +120,13 @@ async function takeOffer(rider: Actor, id?: string) {
   return offer!.order_id;
 }
 
-async function expectFrame(stream: Stream, name: string) {
-  let frame = await stream.next();
+async function expectFrame(stream: Stream, name: string, timeoutMs?: number) {
+  let frame = await stream.next(timeoutMs);
   while (
     frame?.event === 'heartbeat' ||
     (frame?.event === 'eta' && name !== 'eta')
   )
-    frame = await stream.next();
+    frame = await stream.next(timeoutMs);
   assert.equal(frame?.event, name);
   return frame!;
 }
@@ -296,8 +296,10 @@ async function outage() {
   readers.push(recovered);
   await expectFrame(recovered, 'snapshot');
   await pay(id);
+  // The listener may still be backing off, which leaves the ten-second
+  // reconciliation to deliver this change.
   assert.equal(
-    (await expectFrame(recovered, 'payment')).data.payment_status,
+    (await expectFrame(recovered, 'payment', 15_000)).data.payment_status,
     'SUCCEEDED',
   );
   recovered.close();
