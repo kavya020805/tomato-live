@@ -95,13 +95,18 @@ export const transition = (
     options,
   );
 
-export async function checkout(buyer: Actor, store: Actor, replay = false) {
+export async function checkout(
+  buyer: Actor,
+  store: Actor,
+  replay = false,
+  delivery_location?: { lat: number; lng: number },
+) {
   const key = randomUUID();
   const create = () =>
     request<{ id: string }>(
       '/api/orders',
       buyer,
-      { restaurant_id: store.id, total: 100 },
+      { restaurant_id: store.id, total: 100, delivery_location },
       { headers: { 'idempotency-key': key } },
     );
   const [first, again] = await Promise.all([

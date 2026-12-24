@@ -15,7 +15,7 @@ mkdirSync(directory);
 let networkCreated = false;
 const password = randomBytes(24).toString('hex');
 export const postgres = name + '-db';
-const image = 'tomato-live-api:smoke';
+let image = 'tomato-live-api:smoke';
 export const apis = [name + '-a', name + '-b'];
 export const urls: string[] = [];
 const database = (host: string) =>
@@ -56,7 +56,8 @@ export function port(container: string, internal: string) {
 export function connectDatabase() {
   return openDatabase(database(port(postgres, '5432')), createLogger('silent'));
 }
-export async function start(embedded = true) {
+export async function start(embedded = true, batching = false) {
+  if (batching) image = 'tomato-live-api:phase8a';
   const endpoint = docker(
     'context',
     'inspect',
@@ -116,6 +117,8 @@ export async function start(embedded = true) {
       '-e',
       'DISPATCH_WORKER_ENABLED=' + embedded,
       '-e',
+      'BATCHING_ENABLED=' + batching,
+      '-e',
       'LOG_LEVEL=debug',
       image,
     );
@@ -129,7 +132,7 @@ export async function start(embedded = true) {
 export type Db = Awaited<ReturnType<typeof start>>;
 export type Actor = { id: string; token: string };
 
-export function launchWorker() {
+export function launchWorker(batching = false) {
   docker(
     'run',
     '-d',
@@ -139,6 +142,8 @@ export function launchWorker() {
     worker,
     '-e',
     'DATABASE_URL',
+    '-e',
+    'BATCHING_ENABLED=' + batching,
     image,
     'node',
     'apps/api/dist/worker.js',

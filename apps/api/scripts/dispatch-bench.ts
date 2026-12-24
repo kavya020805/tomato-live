@@ -12,6 +12,7 @@ import { testEnv } from '../test/support/config.ts';
 import { readyOrders, seedDispatch } from '../test/support/dispatch.ts';
 
 async function benchmark() {
+  const batching = process.argv.includes('--batching');
   const pg = await new PostgreSqlContainer(postgisImage)
     .withPlatform('linux/amd64')
     .start();
@@ -52,10 +53,12 @@ async function benchmark() {
         '-e',
         'DISPATCH_WORKER_ENABLED=true',
         '-e',
+        'BATCHING_ENABLED=' + batching,
+        '-e',
         'LOG_LEVEL=debug',
         '-e',
         'PORT=' + port,
-        'tomato-live-api:smoke',
+        batching ? 'tomato-live-api:phase8a' : 'tomato-live-api:smoke',
       );
       apis.push(name);
     }
