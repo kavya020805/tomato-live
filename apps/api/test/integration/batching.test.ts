@@ -2,6 +2,12 @@ import {
   PostgreSqlContainer,
   type StartedPostgreSqlContainer,
 } from '@testcontainers/postgresql';
+import { randomUUID } from 'node:crypto';
+import { insertActors } from '../../src/identity/actors.ts';
+import { withProvider } from '../support/local-provider.ts';
+import { openTracking } from '../support/sse.ts';
+import { trackingStateQuery } from '../../src/tracking/state.ts';
+import type { DeliveryEta } from '../../src/eta/estimate.ts';
 import { sql } from 'kysely';
 import { afterAll, beforeAll, beforeEach, expect, it } from 'vitest';
 import { createApp } from '../../src/app.ts';
@@ -50,13 +56,28 @@ beforeAll(async () => {
   await Promise.all([a.ready(), b.ready()]);
   const old = (await offers())[0]!;
   expect((await accept(old)).statusCode).toBe(200);
-  expect((await migrateToLatest(db)).results).toEqual([
-    { migrationName: '0010_batching', direction: 'Up', status: 'Success' },
-  ]);
-  expect(await migrateToLatest(db)).toEqual({ results: [] });
+  expect((await createMigrator(db).migrateTo('0010_batching')).results).toEqual(
+    [{ migrationName: '0010_batching', direction: 'Up', status: 'Success' }],
+  );
   expect(await routes()).toEqual([]);
   expect((await status(old, 'PICKED_UP')).statusCode).toBe(200);
   expect((await status(old, 'DELIVERED')).statusCode).toBe(200);
+  await sql`TRUNCATE actors CASCADE`.execute(db);
+  const { first, customer } = await pair();
+  const saved = await routes();
+  expect((await migrateToLatest(db)).results).toEqual([
+    {
+      migrationName: '0011_route_tracking',
+      direction: 'Up',
+      status: 'Success',
+    },
+  ]);
+  expect(await migrateToLatest(db)).toEqual({ results: [] });
+  expect(await routes()).toEqual(saved);
+  const { rows } = await trackingStateQuery([
+    { actorId: customer, orderId: first.order_id },
+  ]).execute(db);
+  expect(rows[0]?.state?.eta_evidence.route?.version).toBe(1);
 });
 afterAll(async () => {
   try {
@@ -491,6 +512,18 @@ it('supports route operations under the restricted runtime grants', async () => 
     expect(
       await assess(tx, first.rider_id, second.order_id, defaults, false),
     ).toMatchObject({ event: 'confirmed' });
+    const owner = await tx
+      .selectFrom('orders')
+      .select('customer_id')
+      .where('id', '=', first.order_id)
+      .executeTakeFirstOrThrow();
+    expect(
+      (
+        await trackingStateQuery([
+          { actorId: owner.customer_id, orderId: first.order_id },
+        ]).execute(tx)
+      ).rows[0]?.state?.eta_evidence.route,
+    ).toBeTruthy();
     expect((await guidance(first.rider_id).execute(tx)).rows).toHaveLength(2);
     await sql`UPDATE orders SET status='PICKED_UP' WHERE id=${first.order_id}`.execute(
       tx,
@@ -523,4 +556,395 @@ it('enforces distinct partners, unique active rider and valid remaining stops', 
       db,
     ),
   ).rejects.toMatchObject({ code: '23505' });
+});
+
+async function privatePair() {
+  const { first, second, customer, admin } = await setup();
+  const otherCustomer = randomUUID(),
+    store = randomUUID();
+  const placement = {
+    origin: { lat: 23.0225, lng: 72.5714 },
+    meters: 0,
+    bearingRadians: 0,
+  };
+  await db.transaction().execute((tx) =>
+    insertActors(tx, [
+      { id: otherCustomer, role: 'CUSTOMER', eval_batch_id: null, placement },
+      { id: store, role: 'RESTAURANT', eval_batch_id: null, placement },
+    ]),
+  );
+  const own = (offer: Offer, actorId: string) => ({
+    offer,
+    actorId,
+    orderId: offer.order_id,
+    headers: auth(actorId, 'CUSTOMER'),
+  });
+  const one = own(first, customer),
+    two = own(second, otherCustomer);
+  await sql`UPDATE orders SET customer_id=${otherCustomer},restaurant_id=${store},
+ delivery_location=ST_Point(72.571498765,23.112345678,4326)::geography WHERE id=${second.order_id};
+ `.execute(db);
+  await sql`INSERT INTO order_items(order_id,position,name,quantity,unit_price) VALUES
+ (${first.order_id},1,'PrivateAlpha',1,100),(${second.order_id},1,'PrivateBeta',1,100)`.execute(
+    db,
+  );
+  expect((await accept(first)).statusCode).toBe(200);
+  return { one, two, store, admin };
+}
+type Owner = Awaited<ReturnType<typeof privatePair>>['one'];
+async function read(owner: Owner, app = b) {
+  const res = await app.inject({
+    url: '/api/orders/' + owner.orderId,
+    headers: owner.headers,
+  });
+  expect(res.statusCode).toBe(200);
+  return res.json<{ eta: DeliveryEta; restaurant_id: string }>();
+}
+async function watch(owner: Owner, app: ReturnType<typeof api>, last?: string) {
+  const base = await app.listen({ host: '127.0.0.1', port: 0 });
+  const stream = await openTracking(
+    base,
+    owner.orderId,
+    owner.headers.authorization.slice(7),
+    last,
+  );
+  const payloads: string[] = [];
+  async function next(event: string, timeout = 3000) {
+    for (;;) {
+      const frame = await stream.next(timeout);
+      if (!frame) throw new Error('Unexpected EOF');
+      payloads.push(JSON.stringify(frame));
+      if (frame.event === event) return frame;
+    }
+  }
+  const initial = await next('snapshot');
+  return { next, initial, payloads, close: stream.close, stream };
+}
+
+it('refreshes both owners across instances and isolates serialized customer data', async () => {
+  const { one, two, store } = await privatePair();
+  const firstApi = api(),
+    secondApi = api();
+  try {
+    const x = await watch(one, firstApi);
+    expect(x.initial.data.eta).not.toHaveProperty('shared_delivery');
+    expect((await accept(two.offer, b)).statusCode).toBe(200);
+    const formed = await x.next('eta');
+    expect(formed.id).toBeUndefined();
+    expect(formed.data.eta).toMatchObject({
+      shared_delivery: true,
+      confidence: 'LOW',
+    });
+    const y = await watch(two, secondApi);
+    expect(y.initial.data.eta).toMatchObject({ shared_delivery: true });
+    const saved = (await routes())[0]!;
+    const firstRestaurant = (await read(one)).restaurant_id;
+    for (const [owner, observed, hidden] of [
+      [
+        one,
+        formed,
+        [
+          two.orderId,
+          two.actorId,
+          store,
+          'PrivateBeta',
+          '72.571498765',
+          '23.112345678',
+          two.offer.offer_id,
+        ],
+      ],
+      [
+        two,
+        y.initial,
+        [
+          one.orderId,
+          one.actorId,
+          firstRestaurant,
+          'PrivateAlpha',
+          one.offer.offer_id,
+        ],
+      ],
+    ] as const) {
+      const result = await read(owner);
+      const support = await a.inject({
+        method: 'POST',
+        url: '/api/support/ask',
+        headers: owner.headers,
+        payload: {
+          order_id: owner.orderId,
+          question: 'When will my order arrive?',
+        },
+      });
+      expect(support.statusCode).toBe(200);
+      expect(support.json().answer).toContain('shared delivery route');
+      expect(support.json().eta).toMatchObject({
+        shared_delivery: true,
+        remaining_seconds: result.eta.remaining_seconds,
+      });
+      expect(observed.data.eta).toMatchObject({
+        remaining_seconds: result.eta.remaining_seconds,
+      });
+      const wrong = await a.inject({
+        url: '/api/orders/' + owner.orderId,
+        headers: owner === one ? two.headers : one.headers,
+      });
+      expect(wrong.statusCode).toBe(404);
+      const body = JSON.stringify(result) + support.body + wrong.body;
+      for (const value of [
+        ...hidden,
+        saved.id,
+        'route_id',
+        'stops',
+        'order_a',
+        'order_b',
+      ])
+        expect(body).not.toContain(value);
+    }
+    const [earlier, later] =
+      saved.stops.indexOf('DA') < saved.stops.indexOf('DB')
+        ? [one, two]
+        : [two, one];
+    expect((await read(earlier)).eta.remaining_seconds).toBeLessThan(
+      (await read(later)).eta.remaining_seconds!,
+    );
+    expect((await accept(two.offer)).statusCode).toBe(200);
+    expect(await routes()).toEqual([saved]);
+    await sql`UPDATE rider_locations SET position=ST_Point(72.5714,23.023,4326)::geography, received_at=clock_timestamp() WHERE rider_id=${one.offer.rider_id}`.execute(
+      db,
+    );
+    for (const w of [x, y])
+      expect((await w.next('location')).data.location).toMatchObject({
+        lat: 23.023,
+      });
+    for (const owner of [two, one]) {
+      expect((await status(owner.offer, 'PICKED_UP')).statusCode).toBe(200);
+      for (const w of [x, y])
+        expect((await w.next('eta')).data.eta).toMatchObject({
+          shared_delivery: true,
+        });
+    }
+    expect((await status(one.offer, 'DELIVERED')).statusCode).toBe(200);
+    await x.next('completed');
+    expect(await x.stream.next()).toBeNull();
+    expect((await y.next('eta')).data.eta).not.toHaveProperty(
+      'shared_delivery',
+    );
+    for (const [w, partner] of [
+      [x, two],
+      [y, one],
+    ] as const) {
+      const body = w.payloads.join('');
+      for (const value of [
+        partner.orderId,
+        partner.actorId,
+        partner.offer.offer_id,
+        saved.id,
+        'stops',
+        '23.112345678',
+        '72.571498765',
+      ])
+        expect(body).not.toContain(value);
+    }
+    y.close();
+    const restarted = api(false);
+    try {
+      const resumed = await watch(two, restarted, y.initial.id);
+      expect(resumed.initial.data.eta).not.toHaveProperty('shared_delivery');
+      await sql`UPDATE actors SET active=false WHERE id=${two.actorId}`.execute(
+        db,
+      );
+      expect((await resumed.next('stream_closed')).data.reason).toBe(
+        'access_revoked',
+      );
+    } finally {
+      await restarted.close();
+    }
+  } finally {
+    await Promise.all([firstApi.close(), secondApi.close()]);
+  }
+});
+
+it('recovers a lost route wake, rejects inconsistent evidence and refreshes on deletion', async () => {
+  const { one, two } = await privatePair();
+  await accept(two.offer);
+  const app = api(false);
+  try {
+    const stream = await watch(one, app);
+    expect(stream.initial.data.eta).toMatchObject({ shared_delivery: true });
+    await expect(
+      db.transaction().execute(async (tx) => {
+        await sql`DELETE FROM rider_routes`.execute(tx);
+        throw new Error('rollback');
+      }),
+    ).rejects.toThrow('rollback');
+    await db.transaction().execute(async (tx) => {
+      await sql`ALTER TABLE rider_routes DISABLE TRIGGER track_route;
+ UPDATE rider_routes SET stops=ARRAY['DA','DB'];
+ ALTER TABLE rider_routes ENABLE TRIGGER track_route`.execute(tx);
+    });
+    expect((await stream.next('eta', 13000)).data.eta).toMatchObject({
+      reason: 'MULTIPLE_ASSIGNMENTS',
+    });
+    await sql`UPDATE rider_routes SET stops=ARRAY['PA','PB','DA','DB'],version=version+1`.execute(
+      db,
+    );
+    expect((await stream.next('eta')).data.eta).toMatchObject({
+      shared_delivery: true,
+    });
+    await sql`DELETE FROM rider_routes`.execute(db);
+    expect((await stream.next('eta')).data.eta).toMatchObject({
+      reason: 'MULTIPLE_ASSIGNMENTS',
+    });
+    stream.close();
+  } finally {
+    await app.close();
+  }
+});
+
+it('drops obsolete legs after partner cancellation and respects the freshness boundary', async () => {
+  const { one, two, admin } = await privatePair();
+  await accept(two.offer);
+  const app = api();
+  try {
+    const stream = await watch(one, app);
+    await sql`UPDATE rider_locations SET received_at=statement_timestamp()-interval '60 seconds'`.execute(
+      db,
+    );
+    expect((await stream.next('eta')).data.eta).toMatchObject({
+      reason: 'RIDER_OFFLINE',
+    });
+    await sql`UPDATE rider_locations SET received_at=clock_timestamp()`.execute(
+      db,
+    );
+    expect((await stream.next('eta')).data.eta).toMatchObject({
+      shared_delivery: true,
+    });
+    expect((await status(two.offer, 'CANCELLED', b, admin.id)).statusCode).toBe(
+      200,
+    );
+    expect((await stream.next('eta')).data.eta).toMatchObject({ reason: null });
+    expect((await read(one)).eta.shared_delivery).toBeUndefined();
+    stream.close();
+  } finally {
+    await app.close();
+  }
+});
+
+it('refreshes the hosted plan across route formation and sends only compact facts', async () => {
+  const { one, two, store } = await privatePair();
+  const config = loadConfig({
+    ...testEnv,
+    DATABASE_URL: pg.getConnectionUri(),
+    BATCHING_ENABLED: 'true',
+    LOG_LEVEL: 'silent',
+  });
+  await withProvider(config, async ({ base, bodies, fixture }) => {
+    const ask = async () => {
+      const response = await fetch(base + '/api/support/ask', {
+        method: 'POST',
+        headers: { ...one.headers, 'content-type': 'application/json' },
+        body: JSON.stringify({
+          order_id: one.orderId,
+          question: 'When will my order arrive?',
+        }),
+      });
+      expect(response.status).toBe(200);
+      return response.json();
+    };
+    fixture.beforePlan = async () => {
+      await accept(two.offer);
+    };
+    expect(await ask()).toMatchObject({
+      mode: 'AI_ASSISTED',
+      eta: { shared_delivery: true },
+    });
+    fixture.beforePlan = async () => {};
+    expect(await ask()).toMatchObject({
+      mode: 'AI_ASSISTED',
+      eta: { shared_delivery: true },
+    });
+    expect(bodies).toHaveLength(4);
+    for (const privateValue of [
+      one.orderId,
+      one.actorId,
+      two.orderId,
+      two.actorId,
+      store,
+      one.offer.rider_id,
+      two.offer.offer_id,
+      (await routes())[0]!.id,
+      '23.112345678',
+      '72.571498765',
+      'PrivateBeta',
+      'shared_delivery',
+      'stops',
+      'route_id',
+    ])
+      expect(bodies.join('')).not.toContain(privateValue);
+  });
+});
+it('removes guidance for both streams on a third acceptance', async () => {
+  const { rows, customer } = await setup(3, 3);
+  await accept(rows[0]!);
+  await accept(rows[1]!);
+  const app = api();
+  try {
+    const first = await watch(
+      {
+        offer: rows[0]!,
+        orderId: rows[0]!.order_id,
+        actorId: customer,
+        headers: auth(customer, 'CUSTOMER'),
+      },
+      app,
+    );
+    expect(first.initial.data.eta).toMatchObject({ shared_delivery: true });
+    await accept(rows[2]!);
+    expect((await first.next('eta')).data.eta).toMatchObject({
+      reason: 'MULTIPLE_ASSIGNMENTS',
+    });
+    first.close();
+  } finally {
+    await app.close();
+  }
+});
+
+it('calculates the ordered prefix through each delivery for every confirmed sequence', async () => {
+  const { first, second, customer } = await pair();
+  const ids = [first.order_id, second.order_id];
+  const keys = ids.map((orderId) => ({ orderId, actorId: customer }));
+  // Equatorial points one millidegree apart are 111.31949 m apart.
+  await sql`UPDATE rider_locations SET position=ST_Point(0,0,4326)::geography;
+ UPDATE orders SET pickup_location=ST_Point(.001,0,4326)::geography,delivery_location=ST_Point(.003,0,4326)::geography`.execute(
+    db,
+  );
+  await sql`UPDATE orders SET pickup_location=ST_Point(.002,0,4326)::geography,delivery_location=ST_Point(.004,0,4326)::geography WHERE id=${second.order_id}`.execute(
+    db,
+  );
+  const cases: [string[], number, number][] = [
+    [['PA', 'PB', 'DA', 'DB'], 3, 4],
+    [['PA', 'PB', 'DB', 'DA'], 5, 4],
+    [['PB', 'PA', 'DA', 'DB'], 5, 6],
+    [['PB', 'PA', 'DB', 'DA'], 7, 6],
+  ];
+  for (const [stops, aLegs, bLegs] of cases) {
+    await sql`UPDATE rider_routes SET stops=${stops}::text[],version=version+1`.execute(
+      db,
+    );
+    const { rows } = await trackingStateQuery(keys).execute(db);
+    for (const [i, legs] of [aLegs, bLegs].entries()) {
+      const prefix = rows[i]!.state!.eta_evidence.route!;
+      expect(prefix.meters).toBeCloseTo(111.31949 * legs, 3);
+      expect(prefix.pickups).toBe(2);
+      expect(prefix.handoffs).toBe(legs === Math.max(aLegs, bLegs) ? 2 : 1);
+    }
+  }
+  expect((await status(first, 'PICKED_UP')).statusCode).toBe(200);
+  const { rows } = await trackingStateQuery(keys).execute(db);
+  expect(rows[0]!.state!.eta_evidence.route?.pickups).toBe(1);
+  expect((await status(second, 'PICKED_UP')).statusCode).toBe(200);
+  const both = await trackingStateQuery(keys).execute(db);
+  expect(both.rows.map((r) => r.state!.eta_evidence.route!.pickups)).toEqual([
+    0, 0,
+  ]);
 });

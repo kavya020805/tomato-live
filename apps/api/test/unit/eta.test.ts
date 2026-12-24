@@ -248,3 +248,128 @@ it('publishes material changes while suppressing recalculation timestamps and sm
     etaChanged(original, estimateDelivery({ ...assigned, gps: 'OFFLINE' })),
   ).toBe(true);
 });
+
+it.each([
+  [0, 2, 1, 120],
+  [0, 2, 2, 150],
+  [0, 1, 1, 75],
+  [0, 1, 2, 105],
+  [500, 2, 1, 255],
+  [1000, 2, 2, 420],
+  [1000, 1, 1, 345],
+])(
+  'uses %i m, %i collections and %i handoffs',
+  (meters, pickups, handoffs, expected) => {
+    const eta = estimateDelivery({
+      ...assigned,
+      speedSamples: 0,
+      multipleAssignments: true,
+      route: { version: 1, meters, pickups, handoffs },
+    });
+    expect(eta).toMatchObject({
+      shared_delivery: true,
+      remaining_seconds: expected,
+      reason: null,
+      confidence: 'LOW',
+    });
+  },
+);
+const batched: EtaInput = {
+  ...assigned,
+  multipleAssignments: true,
+  route: { version: 2, meters: 1000, pickups: 1, handoffs: 2 },
+};
+it('applies observed speed once, then rounds the entire prefix', () => {
+  const eta = estimateDelivery(batched);
+  expect(eta).toMatchObject({
+    remaining_seconds: 330,
+    lower_seconds: 120,
+    upper_seconds: 540,
+  });
+  expect(
+    estimateDelivery({ ...batched, route: { ...batched.route!, meters: 1001 } })
+      .remaining_seconds,
+  ).toBe(345);
+  expect(
+    estimateDelivery({
+      ...batched,
+      status: 'PICKED_UP',
+      route: { ...batched.route!, pickups: 0 },
+    }).remaining_seconds,
+  ).toBe(285);
+});
+it('detects a shared estimate even with the same rounded duration', () => {
+  const eta = estimateDelivery(batched);
+  const { shared_delivery, ...direct } = eta;
+  expect(shared_delivery).toBe(true);
+  expect(etaChanged(direct, eta)).toBe(true);
+  expect(etaChanged(eta, { ...eta, updated_at: '2026-01-01T00:10:01Z' })).toBe(
+    false,
+  );
+});
+it('keeps the independent fallback for incomplete or contradictory evidence', () => {
+  const direct = estimateDelivery({ ...batched, route: null });
+  for (const bad of [
+    { meters: NaN },
+    { meters: -1 },
+    { pickups: 0 },
+    { handoffs: 3 },
+    { version: 0 },
+  ])
+    expect(
+      estimateDelivery({ ...batched, route: { ...batched.route!, ...bad } }),
+    ).toEqual(direct);
+  expect(estimateDelivery({ ...batched, multipleAssignments: false })).toEqual(
+    estimateDelivery(assigned),
+  );
+});
+it('preserves missing, offline, stalled and terminal precedence', () => {
+  for (const change of [
+    { gps: 'MISSING' },
+    { gps: 'OFFLINE' },
+    { status: 'DELIVERED' },
+    { status: 'CANCELLED' },
+    { movementAt: input.createdAt, assignedAt: input.createdAt },
+  ] as const) {
+    const eta = estimateDelivery({ ...batched, ...change });
+    expect(eta).toEqual(
+      estimateDelivery({ ...batched, ...change, route: null }),
+    );
+    expect(eta.shared_delivery).toBeUndefined();
+  }
+  expect(
+    estimateDelivery({
+      ...batched,
+      assignedAt: input.createdAt,
+      movementAt: input.paidAt,
+    }),
+  ).toMatchObject({
+    reason: 'STALLED',
+    remaining_seconds: 675,
+    shared_delivery: true,
+  });
+});
+it('keeps later arrivals ordered over seeded distances and service combinations', () => {
+  let seed = 8;
+  for (let i = 0; i < 300; i++) {
+    seed = (seed * 16807) % 2147483647;
+    const meters = seed % 10000;
+    const first = estimateDelivery({
+      ...batched,
+      route: { version: 1, meters, pickups: 2, handoffs: 1 },
+    });
+    const second = estimateDelivery({
+      ...batched,
+      route: {
+        version: 1,
+        meters: meters + (seed % 2000),
+        pickups: 2,
+        handoffs: 2,
+      },
+    });
+    expect(Number.isFinite(first.remaining_seconds)).toBe(true);
+    expect(second.remaining_seconds!).toBeGreaterThanOrEqual(
+      first.remaining_seconds! + 30,
+    );
+  }
+});

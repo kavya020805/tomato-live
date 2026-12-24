@@ -169,3 +169,10 @@ it('rejects malformed or non-estimate numerical claims', () => {
     answer('Why is it late?', bindTools(facts('PLACED', 121))).answer,
   ).toContain('2 minutes and 1 second');
 });
+
+it('does not infer pickup delay from a direct allowance on a shared route', () => {
+  const evidence = facts('READY', 135, { assigned: true });
+  expect(
+    classify({ ...evidence, eta: { ...evidence.eta, shared_delivery: true } }),
+  ).toMatchObject({ code: 'UNKNOWN', is_delayed: null });
+});
