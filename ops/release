@@ -26,6 +26,7 @@ GRANT SELECT, INSERT, UPDATE ON actors, rider_profiles, restaurant_profiles,
   customer_profiles, auth_credentials, orders, order_items, order_events,
   order_creation_keys, dispatch_requests, payment_events, rider_locations,
   dispatch_offers TO tomato_api;
+GRANT SELECT, INSERT, UPDATE ON rider_routes TO tomato_api;
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO tomato_api;
 SQL
 else
@@ -38,4 +39,3 @@ done
 touch "releases/$rev/ready"
 ln -sfn "releases/$rev" current
 echo "Active $rev"
-GRANT SELECT, INSERT, UPDATE ON rider_routes TO tomato_api;
