@@ -12,7 +12,7 @@ import { openDatabase } from '../../src/db/database.ts';
 import { createMigrator, migrateToLatest } from '../../src/db/migrations.ts';
 import * as evidence from '../../src/surge/evidence.ts';
 import { readPressure } from '../../src/surge/evidence.ts';
-import { claim } from '../../src/dispatch/claim.ts';
+import { claim, cleanupQuery } from '../../src/dispatch/claim.ts';
 import { acceptOffer } from '../../src/dispatch/accept.ts';
 import { defaults } from '../../src/batching/planner.ts';
 import { processOne } from '../../src/dispatch/process.ts';
@@ -671,6 +671,25 @@ it('falls back on stale evidence and on malformed advisory input', async () => {
     expect(await surgeTick(db, snapshot)).toBe('offered');
     expect(await history()).toMatchObject([{ order_id: normal }]);
   }
+});
+
+it('keeps baseline dispatch when the expiry probe fails', async () => {
+  const { normal } = await contested();
+  const snapshot = await readPressure(db);
+  const failed = vi
+    .spyOn(cleanupQuery, 'execute')
+    .mockImplementationOnce(async (tx) => {
+      // A real SQL error aborts the transaction, unlike a rejected mock.
+      await sql`SELECT 1/0`.execute(tx);
+      return { rows: [] };
+    });
+  try {
+    expect(await surgeTick(db, snapshot)).toBe('offered');
+    expect(failed).toHaveBeenCalledOnce();
+  } finally {
+    failed.mockRestore();
+  }
+  expect(await history()).toMatchObject([{ order_id: normal }]);
 });
 
 it('tracks movement, GPS cutoff, deactivation and actual remaining capacity', async () => {

@@ -54,17 +54,17 @@ export async function claim(
   snapshot?: Snapshot,
 ) {
   if (fresh(snapshot)) {
-    const expired = (await cleanupQuery.execute(tx)).rows[0];
-    if (expired) return expired;
-    const current = fresh(snapshot);
-    if (current?.priority.size) {
-      try {
+    try {
+      const expired = (await cleanupQuery.execute(tx)).rows[0];
+      if (expired) return expired;
+      const current = fresh(snapshot);
+      if (current?.priority.size) {
         const job = (await priorityQuery(current.priority).execute(tx)).rows[0];
         if (job) return job;
-      } catch {
-        // An aborted SQL transaction needs a fresh baseline transaction.
-        throw new PriorityFailure();
       }
+    } catch {
+      // An aborted SQL transaction needs a fresh baseline transaction.
+      throw new PriorityFailure();
     }
   }
   return (await baseline.execute(tx)).rows[0];
