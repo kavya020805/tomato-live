@@ -90,6 +90,8 @@ async function run() {
     'ENABLE_EVAL_ENDPOINTS=true',
     '-e',
     'DISPATCH_WORKER_ENABLED=true',
+    '-e',
+    'RATE_LIMIT_ENABLED',
     '-p',
     '127.0.0.1::3000',
     image,

@@ -66,6 +66,7 @@ export async function start(
   if (surge !== undefined) image = 'tomato-live-api:phase9';
   else if (measureQueries) image = 'tomato-live-api:phase8b';
   else if (batching) image = 'tomato-live-api:phase8a';
+  image = process.env.BENCH_IMAGE ?? image;
   const endpoint = docker(
     'context',
     'inspect',
@@ -133,6 +134,11 @@ export async function start(
       'SURGE_ENABLED=' + (surge ?? false),
       '-e',
       'LOG_LEVEL=debug',
+      // Forwarded only when set, so earlier workloads can run either mode.
+      '-e',
+      'RATE_LIMIT_ENABLED',
+      '-e',
+      'RATE_LIMIT_CLEANUP_SECONDS',
       image,
     );
     const url = 'http://' + port(api, '3000');
