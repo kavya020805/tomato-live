@@ -4,6 +4,7 @@ import type { Kysely } from 'kysely';
 import type { DatabaseTables } from '../db/database.ts';
 import { errorResponse, sendError } from '../http-errors.ts';
 import { authenticate, requireRoles } from '../identity/auth.ts';
+import { limited } from '../rate-limit/schema.ts';
 import { OrderError } from './policy.ts';
 import {
   createBody,
@@ -33,6 +34,7 @@ const readResponses = {
   401: errorResponse,
   403: errorResponse,
   404: errorResponse,
+  429: limited,
   500: errorResponse,
 };
 const writeResponses = {
@@ -58,7 +60,11 @@ export function registerOrderRoutes(
   }>(
     '/api/orders',
     {
-      onRequest: [auth, requireRoles('CUSTOMER')],
+      onRequest: [
+        auth,
+        app.limits.guard('order_create'),
+        requireRoles('CUSTOMER'),
+      ],
       bodyLimit: 32 * 1024,
       schema: {
         ...shared,
@@ -95,7 +101,7 @@ export function registerOrderRoutes(
   app.get<{ Params: Static<typeof orderParams> }>(
     '/api/orders/:id',
     {
-      onRequest: auth,
+      onRequest: [auth, app.limits.guard('order_read')],
       schema: {
         ...shared,
         summary: 'Read an order’s current state',
@@ -114,7 +120,7 @@ export function registerOrderRoutes(
   }>(
     '/api/orders/:id/status',
     {
-      onRequest: auth,
+      onRequest: [auth, app.limits.guard('order_status')],
       bodyLimit: 2048,
       schema: {
         ...shared,

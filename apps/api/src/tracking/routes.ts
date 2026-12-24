@@ -6,6 +6,7 @@ import { etaExample } from '../eta/schema.ts';
 import { errorResponse, sendError } from '../http-errors.ts';
 import { authenticate, requireRoles } from '../identity/auth.ts';
 import { orderParams, orderQuery } from '../orders/schemas.ts';
+import { limited } from '../rate-limit/schema.ts';
 import { maxCursorLength, parseCursor } from './events.ts';
 import type { TrackingGateway } from './gateway.ts';
 
@@ -25,7 +26,11 @@ export function registerTrackingRoute(
     '/api/orders/:id/track',
     {
       exposeHeadRoute: false,
-      onRequest: [authenticate(db), requireRoles('CUSTOMER')],
+      onRequest: [
+        authenticate(db),
+        app.limits.guard('tracking'),
+        requireRoles('CUSTOMER'),
+      ],
       schema: {
         tags: ['Orders'],
         summary: 'Track an order as its owner over Server-Sent Events',
@@ -53,7 +58,7 @@ export function registerTrackingRoute(
           401: errorResponse,
           403: errorResponse,
           404: errorResponse,
-          429: errorResponse,
+          429: limited,
           503: errorResponse,
           500: errorResponse,
         },

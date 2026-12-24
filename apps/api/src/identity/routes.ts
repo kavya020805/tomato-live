@@ -4,6 +4,7 @@ import type { FastifyInstance } from 'fastify';
 import type { Kysely } from 'kysely';
 import type { DatabaseTables } from '../db/database.ts';
 import { errorResponse, sendError } from '../http-errors.ts';
+import { limited, undecided } from '../rate-limit/schema.ts';
 import { findActor } from './actors.ts';
 import { authenticate, issueToken, requireOwner } from './auth.ts';
 import { actorSchema, safeActor, uuidSchema } from './model.ts';
@@ -38,7 +39,12 @@ const bearer = [{ bearerAuth: [] }];
 const actor = {
   tags: ['Identity'],
   security: bearer,
-  response: { 200: actorSchema, 401: errorResponse, 500: errorResponse },
+  response: {
+    200: actorSchema,
+    401: errorResponse,
+    429: limited,
+    500: errorResponse,
+  },
 };
 
 async function verifyAccount(
@@ -66,7 +72,7 @@ export async function registerIdentityRoutes(
   app: FastifyInstance,
   db: Kysely<DatabaseTables>,
 ) {
-  const auth = authenticate(db);
+  const auth = [authenticate(db), app.limits.guard('identity')];
   const dummyHash = await hashPassword(randomBytes(32));
   let inFlightLogins = 0;
 
@@ -74,7 +80,10 @@ export async function registerIdentityRoutes(
     '/api/auth/login',
     {
       bodyLimit: 2048,
-      config: { rateLimit: { max: 10, timeWindow: '1 minute' } },
+      // The process-local throttle applies only without distributed limits.
+      ...(app.limits.enabled
+        ? { onRequest: app.limits.guard('login') }
+        : { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }),
       schema: {
         tags: ['Identity'],
         summary: 'Obtain an access token for a provisioned account',
@@ -85,8 +94,9 @@ export async function registerIdentityRoutes(
           401: errorResponse,
           413: errorResponse,
           415: errorResponse,
-          429: errorResponse,
+          429: limited,
           500: errorResponse,
+          503: undecided,
         },
       },
     },

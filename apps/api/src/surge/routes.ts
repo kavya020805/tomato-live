@@ -4,6 +4,7 @@ import type { Kysely } from 'kysely';
 import type { DatabaseTables } from '../db/database.ts';
 import { errorResponse, sendError } from '../http-errors.ts';
 import { authenticate, requireRoles, unauthorized } from '../identity/auth.ts';
+import { limited } from '../rate-limit/schema.ts';
 import { readPressure } from './evidence.ts';
 import { fresh, levels, policyVersion } from './policy.ts';
 
@@ -50,7 +51,11 @@ export function registerSurge(
   app.get<{ Querystring: Static<typeof filters> }>(
     '/api/admin/surge',
     {
-      onRequest: [authenticate(db), requireRoles('ADMIN')],
+      onRequest: [
+        authenticate(db),
+        app.limits.guard('admin'),
+        requireRoles('ADMIN'),
+      ],
       schema: {
         tags: ['Support'],
         security: [{ bearerAuth: [] }],
@@ -61,6 +66,7 @@ export function registerSurge(
           400: errorResponse,
           401: errorResponse,
           403: errorResponse,
+          429: limited,
           500: errorResponse,
           503: errorResponse,
         },

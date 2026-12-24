@@ -8,6 +8,7 @@ import { etaSchema } from '../eta/schema.ts';
 import { etaStages } from '../eta/estimate.ts';
 import { orderStatuses } from '../orders/model.ts';
 import { supportQuery, windowSize, terminal } from '../tracking/state.ts';
+import { limited, undecided } from '../rate-limit/schema.ts';
 import type { createInference } from './inference.ts';
 import { evidence } from './evidence.ts';
 import { classify, codes } from './delay.ts';
@@ -35,6 +36,7 @@ const errors = {
   400: errorResponse,
   401: errorResponse,
   403: errorResponse,
+  429: limited,
   500: errorResponse,
 };
 const identity = { order_id: uuid, status: choices(orderStatuses) };
@@ -114,7 +116,7 @@ export function registerSupport(
   app.post<{ Body: Static<typeof body> }>(
     '/api/support/ask',
     {
-      onRequest: [auth, requireRoles('CUSTOMER')],
+      onRequest: [auth, app.limits.guard('support'), requireRoles('CUSTOMER')],
       bodyLimit: 4096,
       schema: {
         ...common,
@@ -126,6 +128,7 @@ export function registerSupport(
           404: errorResponse,
           413: errorResponse,
           415: errorResponse,
+          503: undecided,
           200: response,
         },
       },
@@ -169,7 +172,7 @@ export function registerSupport(
   app.get<{ Querystring: Static<typeof filters> }>(
     '/api/admin/delays',
     {
-      onRequest: [auth, requireRoles('ADMIN')],
+      onRequest: [auth, app.limits.guard('admin'), requireRoles('ADMIN')],
       schema: {
         ...common,
         summary: 'Review delay evidence in bounded UUID windows',

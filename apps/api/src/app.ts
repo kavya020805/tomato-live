@@ -22,6 +22,7 @@ import { registerLocationRoute } from './location/routes.ts';
 import { registerPaymentRoute } from './payments/routes.ts';
 import { registerOrderRoutes } from './orders/routes.ts';
 import { createInference, type InferenceOptions } from './support/inference.ts';
+import { createLimiter } from './rate-limit/limiter.ts';
 import { registerSurge } from './surge/routes.ts';
 import { registerSupport } from './support/routes.ts';
 import { TrackingGateway } from './tracking/gateway.ts';
@@ -41,6 +42,8 @@ export function createApp(
   const app = Fastify({
     loggerInstance: logger,
     requestIdHeader: false,
+    // Forwarded addresses count only when the connecting peer is listed.
+    trustProxy: config.trustedProxies.length ? config.trustedProxies : false,
     logController: new Fastify.LogController({
       requestIdLogLabel: 'request_id',
     }),
@@ -65,6 +68,10 @@ export function createApp(
   });
   const tracking = new TrackingGateway(database.db, config.tracking, app.log);
 
+  const limits = createLimiter(database.db, config, app.log);
+
+  app.decorate('limits', limits);
+  app.addHook('onReady', async () => limits.start());
   app.decorateRequest('principal', null);
   app.decorateRequest('tokenExpiresAt', 0);
   app.addHook('onRequest', async (request, reply) => {
@@ -76,7 +83,11 @@ export function createApp(
   app.addHook('preClose', async () => {
     draining = true;
     inference.stop();
-    await Promise.all([tracking.stop(), options?.stopWorker?.()]);
+    await Promise.all([
+      tracking.stop(),
+      limits.stop(),
+      options?.stopWorker?.(),
+    ]);
   });
   app.addHook('onResponse', async () => {
     if (draining) setImmediate(() => app.server.closeIdleConnections());

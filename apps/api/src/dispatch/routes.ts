@@ -11,6 +11,7 @@ import {
   unauthorized,
 } from '../identity/auth.ts';
 import { uuidSchema } from '../identity/model.ts';
+import { limited } from '../rate-limit/schema.ts';
 
 import type { Policy } from '../batching/planner.ts';
 
@@ -23,7 +24,11 @@ export function registerOffers(
   app.get<{ Params: { id: string } }>(
     '/api/riders/:id/offers',
     {
-      onRequest: [authenticate(db), requireRoles('RIDER')],
+      onRequest: [
+        authenticate(db),
+        app.limits.guard('offer_read'),
+        requireRoles('RIDER'),
+      ],
       schema: {
         tags: ['Offers'],
         summary: 'List your pending, unexpired offers in creation order',
@@ -45,6 +50,7 @@ export function registerOffers(
           400: errorResponse,
           401: errorResponse,
           403: errorResponse,
+          429: limited,
           500: errorResponse,
         },
       },
@@ -71,6 +77,7 @@ export function registerOffers(
     {
       onRequest: [
         authenticate(db),
+        app.limits.guard('offer_accept'),
         requireRoles('RIDER'),
         async (request) => {
           if (
@@ -111,6 +118,7 @@ export function registerOffers(
           409: errorResponse,
           413: errorResponse,
           415: errorResponse,
+          429: limited,
           500: errorResponse,
         },
       },

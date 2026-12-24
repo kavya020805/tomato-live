@@ -5,6 +5,7 @@ import type { DatabaseTables } from '../db/database.ts';
 import { errorResponse, sendError } from '../http-errors.ts';
 import { authenticate, requireOwner, requireRoles } from '../identity/auth.ts';
 import { uuidSchema } from '../identity/model.ts';
+import { limited } from '../rate-limit/schema.ts';
 import { maxDelaySeconds, maxSkewSeconds, recordLocation } from './service.ts';
 
 const closed = { additionalProperties: false };
@@ -33,7 +34,11 @@ export function registerLocationRoute(
   app.post<{ Params: { id: string }; Body: Static<typeof body> }>(
     '/api/riders/:id/location',
     {
-      onRequest: [authenticate(db), requireRoles('RIDER')],
+      onRequest: [
+        authenticate(db),
+        app.limits.guard('location'),
+        requireRoles('RIDER'),
+      ],
       bodyLimit: 1024,
       schema: {
         tags: ['Rider location'],
@@ -59,6 +64,7 @@ export function registerLocationRoute(
           409: errorResponse,
           413: errorResponse,
           415: errorResponse,
+          429: limited,
           500: errorResponse,
         },
       },

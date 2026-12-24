@@ -3,6 +3,7 @@ import { Type, type Static } from '@sinclair/typebox';
 import type { FastifyInstance } from 'fastify';
 import type { Kysely } from 'kysely';
 import { errorResponse, sendError } from '../http-errors.ts';
+import { limited, undecided } from '../rate-limit/schema.ts';
 import { insertActors, type NewActor } from './actors.ts';
 import { issueToken } from './auth.ts';
 import type { DatabaseTables } from '../db/database.ts';
@@ -99,6 +100,7 @@ export function registerEvaluationRoute(
   app.post<{ Body: Static<typeof body> }>(
     '/api/eval/actors',
     {
+      onRequest: app.limits.guard('provision'),
       bodyLimit: 2048,
       schema: {
         tags: ['Evaluation'],
@@ -111,7 +113,9 @@ export function registerEvaluationRoute(
           400: errorResponse,
           413: errorResponse,
           415: errorResponse,
+          429: limited,
           500: errorResponse,
+          503: undecided,
         },
       },
     },

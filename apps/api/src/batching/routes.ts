@@ -5,6 +5,7 @@ import type { DatabaseTables } from '../db/database.ts';
 import { errorResponse } from '../http-errors.ts';
 import { authenticate, requireOwner, requireRoles } from '../identity/auth.ts';
 import { uuidSchema } from '../identity/model.ts';
+import { limited } from '../rate-limit/schema.ts';
 import type { Point, Stop } from './planner.ts';
 import { point } from './service.ts';
 
@@ -56,7 +57,11 @@ export function registerRoute(
   app.get<{ Params: { id: string } }>(
     '/api/riders/:id/route',
     {
-      onRequest: [authenticate(db), requireRoles('RIDER')],
+      onRequest: [
+        authenticate(db),
+        app.limits.guard('route_read'),
+        requireRoles('RIDER'),
+      ],
       schema: {
         tags: ['Offers'],
         security: [{ bearerAuth: [] }],
@@ -98,6 +103,7 @@ export function registerRoute(
           400: errorResponse,
           401: errorResponse,
           403: errorResponse,
+          429: limited,
           500: errorResponse,
         },
       },
