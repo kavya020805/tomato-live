@@ -88,9 +88,13 @@ export function classify({
       );
     case 'TO_RESTAURANT':
     case 'TO_CUSTOMER': {
+      // A direct pickup allowance cannot establish lateness on a shared route.
       const pickup = stage === 'TO_RESTAURANT';
       const limit = etaConfig.pickupTravelSeconds + etaConfig.collectionSeconds;
-      const late = pickup && seconds !== null ? seconds >= limit : null;
+      const late =
+        pickup && seconds !== null && !eta.shared_delivery
+          ? seconds >= limit
+          : null;
       if (
         location.gps === 'OFFLINE' &&
         location.receipt_age_seconds !== null &&
@@ -109,6 +113,8 @@ export function classify({
           movementConfig.stalledAfterSeconds,
           location.stall_seconds,
         );
+      if (eta.shared_delivery && seconds !== null && seconds >= limit)
+        return result('UNKNOWN', null);
       if (pickup && (late || location.gps === 'FRESH'))
         return timed(limit, 'PICKUP_DELAY');
       return result('UNKNOWN', null);

@@ -1,5 +1,6 @@
 import type { OrderStatus, PaymentStatus } from '../orders/model.ts';
 import { etaConfig, movementConfig } from './config.ts';
+import { validPrefix, type RoutePrefix } from './route.ts';
 
 export const etaStages = [
   'AWAITING_PAYMENT',
@@ -32,6 +33,7 @@ type EtaReason = (typeof etaReasons)[number];
 export interface DeliveryEta {
   stage: EtaStage;
   method: 'GEOGRAPHIC_ESTIMATE' | 'ACTUAL' | 'UNAVAILABLE';
+  shared_delivery?: true;
   confidence: 'LOW' | 'MEDIUM' | null;
   reason: EtaReason | null;
   remaining_seconds: number | null;
@@ -52,6 +54,7 @@ export interface EtaEvidence {
   speedMps: number | null;
   speedSamples: number;
   multipleAssignments: boolean;
+  route?: RoutePrefix | null;
 }
 
 export interface EtaInput extends EtaEvidence {
@@ -178,6 +181,7 @@ export function estimateDelivery(
     travelSeconds(input.deliveryMeters ?? 0) + config.deliverySeconds;
   const pickupAllowance = config.pickupTravelSeconds + config.collectionSeconds;
   const dispatchAndPickup = config.dispatchSeconds + pickupAllowance;
+  let shared = false;
   let seconds: number;
   let confidence: 'LOW' | 'MEDIUM' = 'LOW';
   let reason: EtaReason | null = null;
@@ -234,6 +238,21 @@ export function estimateDelivery(
       const speed = effectiveRiderSpeed(input, config);
       if (speed.stallSeconds >= movementConfig.stalledDeadlineSeconds)
         return unavailable('STALLED');
+      const prefix = input.route;
+      if (
+        prefix &&
+        input.multipleAssignments &&
+        validPrefix(prefix, stage === 'TO_RESTAURANT')
+      ) {
+        shared = true;
+        seconds =
+          travelSeconds(prefix.meters, speed.speedMps) +
+          speed.stallSeconds +
+          prefix.pickups * config.collectionSeconds +
+          prefix.handoffs * config.deliverySeconds;
+        reason = speed.stallSeconds ? 'STALLED' : null;
+        break;
+      }
       seconds =
         travelSeconds(input.riderLegMeters, speed.speedMps) +
         speed.stallSeconds +
@@ -259,6 +278,7 @@ export function estimateDelivery(
   return {
     stage,
     method: 'GEOGRAPHIC_ESTIMATE',
+    ...(shared ? { shared_delivery: true as const } : {}),
     confidence,
     reason,
     updated_at,
@@ -279,6 +299,7 @@ export function estimateDelivery(
 
 export function etaChanged(previous: DeliveryEta, next: DeliveryEta) {
   return (
+    previous.shared_delivery !== next.shared_delivery ||
     previous.stage !== next.stage ||
     previous.method !== next.method ||
     previous.confidence !== next.confidence ||

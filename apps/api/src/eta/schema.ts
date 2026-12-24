@@ -24,6 +24,7 @@ export const etaSchema = Type.Object(
       Type.Literal('ACTUAL'),
       Type.Literal('UNAVAILABLE'),
     ]),
+    shared_delivery: Type.Optional(Type.Literal(true)),
     confidence: Type.Union([
       Type.Literal('LOW'),
       Type.Literal('MEDIUM'),

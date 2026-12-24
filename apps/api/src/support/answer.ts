@@ -117,7 +117,10 @@ function estimate(eta: Evidence['eta']) {
     high +
     ' minute' +
     (high === 1 ? '' : 's') +
-    '.'
+    '.' +
+    (eta.shared_delivery
+      ? ' This estimate accounts for a shared delivery route.'
+      : '')
   );
 }
 // Only closed, server-selected phrases and typed facts can reach the customer.

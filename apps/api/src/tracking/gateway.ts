@@ -382,7 +382,15 @@ export class TrackingGateway {
           }
           if (!ended) {
             frames.push(...changeFrames(group.orderId, previous, state));
-            if (group.publishedEta && etaChanged(group.publishedEta, eta)) {
+            if (
+              group.publishedEta &&
+              (etaChanged(group.publishedEta, eta) ||
+                (eta.shared_delivery &&
+                  previous.eta_evidence.route?.version !==
+                    state.eta_evidence.route?.version &&
+                  group.publishedEta.remaining_seconds !==
+                    eta.remaining_seconds))
+            ) {
               frames.push(etaFrame(group.orderId, eta));
               group.publishedEta = eta;
             }

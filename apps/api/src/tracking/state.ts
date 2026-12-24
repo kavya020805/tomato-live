@@ -8,6 +8,7 @@ import {
 import { locationFreshSeconds } from '../location/service.ts';
 import type { OrderStatus, PaymentStatus } from '../orders/model.ts';
 import type { OrderResponse } from '../orders/schemas.ts';
+import { routeEvidence } from './route.ts';
 
 export interface TrackingKey {
   orderId: string;
@@ -129,6 +130,7 @@ function stateQuery<T = unknown>(
           'movementAt', CASE WHEN live.fresh THEN COALESCE(l.movement_at, l.received_at) END,
           'speedMps', CASE WHEN live.fresh THEN l.speed_mps END,
           'speedSamples', CASE WHEN live.fresh THEN l.speed_samples ELSE 0 END,
+          'route', batch.prefix,
           'multipleAssignments', CASE WHEN f.rider_id IS NOT NULL THEN EXISTS (
             SELECT 1 FROM dispatch_offers other WHERE other.rider_id = f.rider_id
               AND other.slot_limit IS NOT NULL AND other.state = 'ACCEPTED' AND other.offer_id <> f.offer_id
@@ -151,6 +153,7 @@ function stateQuery<T = unknown>(
     CROSS JOIN LATERAL (
       SELECT l.received_at > sample.now - make_interval(secs => ${locationFreshSeconds}) AS fresh
     ) live
+    LEFT JOIN LATERAL (${routeEvidence}) batch ON live.fresh AND f.rider_id IS NOT NULL
     ORDER BY ${Array.isArray(keys) ? sql`requested.position` : sql`o.id`}
   `;
 }
