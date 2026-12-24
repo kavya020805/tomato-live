@@ -13,6 +13,7 @@ Order creation, reads, transitions and tracking, the signed payment webhook, rid
 | GET    | `/api/orders/:id`                        | Order JSON includes `id`, `status` and `total`.                                                                                                                             |
 | GET    | `/api/orders/:id/track`                  | Authenticated Server-Sent Events.                                                                                                                                           |
 | GET    | `/api/riders/:id/offers`                 | Returns an `offers` array of objects with `offer_id` and `order_id`.                                                                                                        |
+| GET    | `/api/riders/:id/route`                  | Owner-only guidance for accepted assignments.                                                                                                                               |
 | POST   | `/api/eval/actors`                       | Environment-gated unauthenticated evaluation provisioning. The documented shape includes `riders`, `restaurants`, `customers`, `near.lat`, `near.lng` and `rider_capacity`. |
 | POST   | `/api/payments/webhook`                  | Signed event with `id`, `type`, `data.order_id` and `data.amount`. Verify the header and raw body exactly as documented.                                                    |
 | POST   | `/api/support/ask`                       | Ground the answer in facts the caller is allowed to access.                                                                                                                 |
@@ -77,6 +78,63 @@ An accepted ping returns 200 with the authenticated rider's position and UTC dat
 - Compare each ping by its observation time if present, otherwise by database statement start. Only a strictly newer key wins. Measurements older than ten seconds at ingestion, older keys and equal keys (even with different coordinates) return 409 `STALE_LOCATION` without changing position or receipt. The same timestamp cannot revive an offline rider.
 - A client clock slightly ahead can temporarily block an untimestamped update until database time passes it. Without a timestamp even an identical payload is a new ping at a later receipt. Network delays or replays cannot be identified in that case.
 - Online at acceptance means active with a receipt strictly less than 60 seconds old. Later checks use database time. Exactly 60 seconds, no row or a disabled account means offline. The body shape beyond lat/lng, response and skew policy are local defaults pending evaluator confirmation.
+
+## Rider route
+
+`GET /api/riders/:id/route` requires the active owning rider’s bearer token. No query parameters. Responses use `Cache-Control: no-store`. Missing, invalid or disabled credentials return 401. Other riders and roles including ADMIN receive 403. Invalid UUIDs or query keys return 400 after authentication.
+
+The response lists active `order_ids` by slot. Pending offers are excluded. `ACTIVE` means a confirmed two-order batch. `INDEPENDENT` means accepted work without a batch. `NONE` means no active assignments. In the latter two states `intelligent_batch` is false, `stops` is empty and `route_id`, `version`, `next_stop`, `remaining_meters`, `remaining_seconds` and `planned_at` are null.
+
+For an active batch the version starts at 1. Stops carry the order UUID, `PICKUP` or `DELIVERY` and WGS 84 coordinates. The first stop is repeated as `next_stop`. Distance rounds to the nearest metre and duration rounds up to whole seconds. Both use the last plan time in UTC. Pickup changes the guidance. The first delivery or cancellation retires it and removes the resolved destination. See the [worked example](BATCHING.md#worked-http-example).
+
+```json
+{
+  "rider_id": "d654a6fd-d7a1-4549-a3e9-c813e8234bcc",
+  "state": "ACTIVE",
+  "intelligent_batch": true,
+  "order_ids": [
+    "f4d38ff5-3fdc-4d4a-b562-922646f53a22",
+    "163d2c65-3236-471e-8066-94eada730465"
+  ],
+  "route_id": "97c378e9-8f51-490e-b20b-e82db6e8d138",
+  "version": 1,
+  "stops": [
+    {
+      "order_id": "163d2c65-3236-471e-8066-94eada730465",
+      "type": "PICKUP",
+      "lat": 0,
+      "lng": 0
+    },
+    {
+      "order_id": "f4d38ff5-3fdc-4d4a-b562-922646f53a22",
+      "type": "PICKUP",
+      "lat": 0,
+      "lng": 0
+    },
+    {
+      "order_id": "163d2c65-3236-471e-8066-94eada730465",
+      "type": "DELIVERY",
+      "lat": 0,
+      "lng": 0.009
+    },
+    {
+      "order_id": "f4d38ff5-3fdc-4d4a-b562-922646f53a22",
+      "type": "DELIVERY",
+      "lat": 0,
+      "lng": 0.01
+    }
+  ],
+  "next_stop": {
+    "order_id": "163d2c65-3236-471e-8066-94eada730465",
+    "type": "PICKUP",
+    "lat": 0,
+    "lng": 0
+  },
+  "remaining_meters": 1223,
+  "remaining_seconds": 481,
+  "planned_at": "2026-12-24T07:09:50.017Z"
+}
+```
 
 ## Rider offers
 

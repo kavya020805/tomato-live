@@ -1,5 +1,13 @@
 # Technical walkthrough
 
+## Phase 8A two-order batching
+
+1. **Where does the decision happen?** Show the worker reserving the nearest slot, then accept two offers in reverse order. The second acceptance confirms a compatible pair.
+2. **What earns the savings?** Compare all six routes in the [worked example](BATCHING.md#worked-http-example). The shorter sequential trip already includes both pickups. The selected route saves 2,001.51 m while delaying A by 45 s and B by 75 s.
+3. **Why is there no partner lock cycle?** Each writer locks its own order, then the profile. A fresh read sees its partner. Explain the foreign-key lock compatibility and the single active route index.
+4. **What happens if the rider deviates?** Pick up B first. The plan drops PB, advances its version and recomputes the remaining stops. Delivery or cancellation retires the route and releases one slot.
+5. **What survives restart?** Read the same route ID and version with the owning rider token. Show the independent and empty responses, then explain why customer ETA still uses its existing evidence.
+
 ## Phase 7C public verification
 
 Start with [health](https://13.200.89.70/health), [readiness](https://13.200.89.70/ready) and [Swagger](https://13.200.89.70/docs). Use the local setup below for seeding and outage demonstrations. Never stop the public database for a walkthrough.

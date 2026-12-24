@@ -1,5 +1,9 @@
 # AI usage log
 
+## 24 December 2026 — Phase 8A
+
+Codex implemented the deterministic route planner, migration, dispatch and lifecycle integration, rider endpoint and local tests. Verification used synthetic coordinates, disposable PostgreSQL and Docker, and the existing dispatch workload. The planner uses geographical calculations and makes no model calls.
+
 ## 23 December 2026 — Phase 7D
 
 Codex compared the documented public contract and production proxy settings, built the read-only GitHub Actions monitor, and verified public responses using ordinary curl trust validation. Local fixtures exercised response and HTTP failures, timeouts, retries and the certificate lifetime threshold. Codex reviewed GitHub notification routing and the host's TLS, backup and migration privilege procedures. Production checks used only public GET requests.

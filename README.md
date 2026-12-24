@@ -8,6 +8,8 @@ Tomato Live is an order dispatch and live delivery tracking backend for a single
 
 Support answers use the local renderer by default. For hosted tool selection, set `SUPPORT_AI_ENABLED=true` and supply `GROQ_API_KEY` in the ignored local environment or protected runtime settings. The default model is `openai/gpt-oss-120b`. Review [which data leaves the API](docs/SUPPORT.md#hosted-inference) before enabling it. CI uses offline fixtures.
 
+Optional [two-order batching](docs/BATCHING.md) adds rider guidance for compatible assignments. Set `BATCHING_ENABLED=true` on the API and worker after migration. The default is off. Run the isolated `pnpm batching:smoke` after building `tomato-live-api:phase8a`.
+
 ## Local setup
 
 Use Node.js `24.24.0` from `.node-version`, pnpm `10.34.10` from `package.json`, and Docker with Linux containers and Compose. On a machine with several Node installations, select the pinned version in your current shell. Corepack can run the pinned pnpm without installing a global shim.
@@ -111,6 +113,7 @@ docker run --rm --network tomato-live_default --env DATABASE_URL --env JWT_SECRE
 | `GET /api/actors/:id`                         | `200` for the actor or an admin, subject to resource availability                                    |
 | `POST /api/eval/actors`                       | `200` with actor IDs and tokens when enabled, otherwise `404`                                        |
 | `GET /api/riders/:id/offers`                  | Own pending offers before their 30-second deadline.                                                  |
+| `GET /api/riders/:id/route`                   | Own active assignments and optional shared route.                                                    |
 | `POST /api/riders/:id/offers/:offerId/accept` | Accept your offer before expiry or acknowledge an active assignment.                                 |
 | `POST /api/riders/:id/location`               | Active rider's own GPS ping. Returns 200 or 409 for stale observations.                              |
 | `POST /api/orders`                            | Customer checkout with `Idempotency-Key`. `201` for creation and `200` for an equivalent replay.     |
@@ -141,19 +144,20 @@ To exercise the whole flow in isolation, run `docker build -t tomato-live-api:sm
 
 ## Completion matrix
 
-| Area                                                                   | Status                                                                     |
-| ---------------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| Workspace, API probes, OpenAPI, PostGIS, migrations, containers and CI | Phase 0                                                                    |
-| M1 authentication, role/ownership guards and identity route validation | Phase 1. Phase 2 applies these controls to orders.                         |
-| Evaluation actor provisioning                                          | Phase 1                                                                    |
-| M2 order state and idempotency                                         | Phase 5B. Authorized through delivery and cancellation.                    |
-| M3 geospatial rider availability                                       | Phase 4. GPS ingestion, freshness and indexed candidate search.            |
-| M4 durable dispatch and offers                                         | Phase 5B. Reservations, rotation, acceptance and release.                  |
-| M5 authenticated SSE tracking and ETA                                  | Phase 6B. [Live ETA with heuristic bounds](docs/ETA.md).                   |
-| M6 signed payment webhooks                                             | Phase 3. Signed settlement, replay rejection and refund review.            |
-| M7 grounded AI support                                                 | Implemented and [verified with Groq](docs/SUPPORT.md#hosted-verification). |
-| G1 dispatch race tests and G2 simulator                                | G1 tested through delivery and slot reuse. G2 remains planned.             |
-| Bonuses, operations dashboard and actor workflows                      | Planned                                                                    |
+| Area                                                                   | Status                                                                               |
+| ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| Workspace, API probes, OpenAPI, PostGIS, migrations, containers and CI | Phase 0                                                                              |
+| M1 authentication, role/ownership guards and identity route validation | Phase 1. Phase 2 applies these controls to orders.                                   |
+| Evaluation actor provisioning                                          | Phase 1                                                                              |
+| M2 order state and idempotency                                         | Phase 5B. Authorized through delivery and cancellation.                              |
+| M3 geospatial rider availability                                       | Phase 4. GPS ingestion, freshness and indexed candidate search.                      |
+| M4 durable dispatch and offers                                         | Phase 5B. Reservations, rotation, acceptance and release.                            |
+| M5 authenticated SSE tracking and ETA                                  | Phase 6B. [Live ETA with heuristic bounds](docs/ETA.md).                             |
+| M6 signed payment webhooks                                             | Phase 3. Signed settlement, replay rejection and refund review.                      |
+| M7 grounded AI support                                                 | Implemented and [verified with Groq](docs/SUPPORT.md#hosted-verification).           |
+| G1 dispatch race tests and G2 simulator                                | G1 tested through delivery and slot reuse. G2 remains planned.                       |
+| B1 compatible route batching                                           | Phase 8A. [Rider guidance](docs/BATCHING.md). Customer ETA integration remains open. |
+| Other bonuses, operations dashboard and actor workflows                | Planned                                                                              |
 
 ### Test logins
 

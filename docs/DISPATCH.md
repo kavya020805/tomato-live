@@ -4,16 +4,16 @@ Use the existing READY handoff as a due-time queue. The HTTP transaction records
 
 ## Lock order
 
-| Operation          | First                                      | Second                       | Then                                                                    |
-| ------------------ | ------------------------------------------ | ---------------------------- | ----------------------------------------------------------------------- |
-| Match              | One eligible order, FOR UPDATE SKIP LOCKED | Re-read and lock due request | One rider profile, shared account and location locks, then insert offer |
-| Expire             | Same order claim                           | Same request check           | Resolve pending offer and requeue, commit before matching again         |
-| Cancel READY       | Order FOR UPDATE                           | Invalidate request           | Resolve pending or accepted offer                                       |
-| Accept offer       | Order FOR UPDATE                           | Request                      | Profile, account, location, offer                                       |
-| Pickup or delivery | Order FOR UPDATE                           | Active offer FOR UPDATE      | Event and order update, resolve on delivery                             |
-| Payment            | Order FOR UPDATE                           | Event identity and receipt   | Payment status and any refund flag                                      |
+| Operation          | First                                      | Second                        | Then                                                                    |
+| ------------------ | ------------------------------------------ | ----------------------------- | ----------------------------------------------------------------------- |
+| Match              | One eligible order, FOR UPDATE SKIP LOCKED | Re-read and lock due request  | One rider profile, shared account and location locks, then insert offer |
+| Expire             | Same order claim                           | Same request check            | Resolve pending offer and requeue, commit before matching again         |
+| Cancel READY       | Order FOR NO KEY UPDATE                    | Profile if assigned           | Invalidate request, resolve offer and retire any route                  |
+| Accept offer       | Order FOR NO KEY UPDATE                    | Request                       | Profile, account, location, offer, optional route                       |
+| Pickup or delivery | Order FOR NO KEY UPDATE                    | Profile for active assignment | Event, order update, release on delivery and route reconciliation       |
+| Payment            | Order FOR UPDATE                           | Event identity and receipt    | Payment status and any refund flag                                      |
 
-Queue selection locks only the order. The request may have changed since the scan, so check it again in a fresh READ COMMITTED statement. Never hold a request while waiting for its order. An expiry or cancellation only removes occupancy under the order lock. It cannot overbook and needs no second rider lock. A worker that saw an old slot as occupied can safely retry.
+Queue selection locks only the order. The request may have changed since the scan, so check it again in a fresh READ COMMITTED statement. Never hold a request while waiting for its order. Pending expiry and cancellation release occupancy under the order lock. Accepted work also serializes on the profile for [route reconciliation](BATCHING.md#persistence-and-concurrency). A worker that saw an old slot as occupied can safely retry.
 
 ## One row per offer
 
@@ -103,7 +103,7 @@ A pending rider who goes offline keeps the reservation to its deadline. After 30
 
 ## Verification
 
-The integration suite exercises upgrades, lock waits, rollback, cancellation, capacity and two independent pools. The production-image smoke uses a real 30-second deadline across an API stop, starts the standalone worker during a database outage and verifies rotation and rider reads after recovery. The same smoke now checks acceptance through restart past a real deadline, API-only checkout through delivery and independent capacity-two reuse. Route batching and the full simulator remain future work.
+The integration suite exercises upgrades, lock waits, rollback, cancellation, capacity and two independent pools. The production-image smoke uses a real 30-second deadline across an API stop, starts the standalone worker during a database outage and verifies rotation and rider reads after recovery. The same smoke now checks acceptance through restart past a real deadline, API-only checkout through delivery and independent capacity-two reuse. Phase 8A adds [optional route batching](BATCHING.md). The full simulator remains future work.
 
 ## Concurrent burst on 22 December 2026
 

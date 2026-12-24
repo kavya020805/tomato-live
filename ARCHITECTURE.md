@@ -107,6 +107,10 @@ Order location snapshots, lifecycle times, settlement evidence and the latest el
 
 The support route authenticates an active customer and binds a persisted order to that actor in the tracking query. One statement adds the dispatch handoff, recent offer aggregates, payment time and location receipt. Once the statement completes, the API projects a frozen evidence object and hands only that object to six read-only tools. The renderer uses their outputs and records their calls. The admin route uses the same classifier over a bounded order window. Neither path writes business data or holds a connection during rendering. See [support policy and execution](docs/SUPPORT.md).
 
+## Phase 8A rider guidance
+
+Migration `0010_batching` adds a versioned route for two accepted orders. The worker previews the selected rider’s workload. The API confirms a compatible pair in the acceptance transaction. A rider profile lock serializes changes to accepted work, and a partial index permits one active route per rider. The [batching design](docs/BATCHING.md) covers the lock modes, customer delay limits and route recovery. Customer tracking continues using its existing stage model.
+
 ## Planned system
 
 ```mermaid
