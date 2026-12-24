@@ -50,7 +50,7 @@ install -m 755 reload-nginx /etc/letsencrypt/renewal-hooks/deploy/tomato-live
 nginx -t && systemctl reload nginx
 ```
 
-Keep the enabled site symlink in place. The [Nginx proxy](https://nginx.org/en/docs/http/ngx_http_proxy_module.html) uses HTTP/1.1 without buffering or compression and a 120-second read timeout for the 15-second heartbeats. Headers including authorization, cursor, signature and idempotency key pass through with the original entity bytes. Nginx overwrites forwarded addresses and fixes the public host. Fastify proxy trust stays off, so login attempts share a proxy IP limit. The access log omits paths, queries, bodies and headers. Per-site request error logging is disabled to avoid retaining raw URLs. Check status counts, service journals and sanitized API logs instead.
+Keep the enabled site symlink in place. The [Nginx proxy](https://nginx.org/en/docs/http/ngx_http_proxy_module.html) uses HTTP/1.1 without buffering or compression and a 120-second read timeout for the 15-second heartbeats. Headers including authorization, cursor, signature and idempotency key pass through with the original entity bytes. Nginx overwrites forwarded addresses and fixes the public host. Production leaves Fastify proxy trust off, so all login attempts share one address limit. `TRUSTED_PROXIES` corrects this in a later release. See [rate limit configuration](#phase-10-rate-limit-configuration). The access log omits paths, queries, bodies and headers. Per-site request error logging is disabled to avoid retaining raw URLs. Check status counts, service journals and sanitized API logs instead.
 
 Use these root checks for [renewal troubleshooting](https://eff-certbot.readthedocs.io/en/stable/using.html#renewing-certificates). Check port 80 and the webroot before retrying. Avoid forced live issuance for diagnostics.
 
@@ -161,7 +161,9 @@ On Lightsail, `ops/release` applies migrations as `tomato_owner`, then grants `t
 
 Migration `0010_batching` requires SELECT, INSERT and UPDATE on `rider_routes` even with formation disabled. The release helper grants these after migration. Use the same [batching settings](BATCHING.md#provisional-policy) for the API and standalone worker. Disable formation before rolling back to a version without route reconciliation and let active routes finish first.
 
-For future surge or rate-limiting migrations, inventory the tables, sequences and functions the API and worker will touch, including trigger side effects. Apply precise grants on the named objects in the reviewed host helper or a production grant step immediately after migration and before starting the new runtime. Grant `DELETE` only where an actual runtime cleanup operation needs it. Keep ownership and DDL with the migration role. Avoid blanket table grants, broad default privileges and elevated role membership. [PostgreSQL privilege reference](https://www.postgresql.org/docs/17/ddl-priv.html)
+Migration `0012_rate_limits` requires SELECT, INSERT, UPDATE and DELETE on `rate_limits`. DELETE serves only expired-row cleanup. The helper includes this grant. A Phase 10 review also found the `rider_routes` grant placed after the SQL block, where the shell would have run it as a command. It now runs with the other grants. Neither change has been used in a release.
+
+For future migrations, inventory the tables, sequences and functions the API and worker will touch, including trigger side effects. Apply precise grants on the named objects in the reviewed host helper or a production grant step immediately after migration and before starting the new runtime. Grant `DELETE` only where an actual runtime cleanup operation needs it. Keep ownership and DDL with the migration role. Avoid blanket table grants, broad default privileges and elevated role membership. [PostgreSQL privilege reference](https://www.postgresql.org/docs/17/ddl-priv.html)
 
 Rehearse the rollout and rollback against a disposable database with production-equivalent roles and grants. Connect as the restricted runtime login and exercise each new read, write, sequence, trigger and worker path, including existing API behavior. Confirm unused privileges remain unavailable and the previous image can use the additive schema. A readiness pass alone does not verify new application privileges.
 
@@ -183,7 +185,7 @@ curl -fsS http://127.0.0.1:3000/health
 curl -fsS http://127.0.0.1:3000/ready
 ```
 
-Keep the proxy on the host for this loopback binding. Terminate TLS with a trusted certificate, redirect HTTP, and preserve the request path, methods, authorization header, webhook signature header and exact webhook body. Align proxy timeouts and body limits with application routes. Fastify currently leaves proxy trust off. The process-local login limiter may see all proxied requests under one IP. Verify with the chosen proxy. If forwarded client IPs are needed, trust only the known proxy and let it replace forwarded headers. Account for per-process rate limits and every replica's pool before scaling. [Compose service reference](https://docs.docker.com/reference/compose-file/services/)
+Keep the proxy on the host for this loopback binding. Terminate TLS with a trusted certificate, redirect HTTP, and preserve the request path, methods, authorization header, webhook signature header and exact webhook body. Align proxy timeouts and body limits with application routes. Proxy trust is off unless `TRUSTED_PROXIES` is set, and all proxied logins then share one address limit. List only the known proxy, let it replace forwarded headers and verify with two client addresses. Account for the per-process login throttle when [shared limits](RATE_LIMITING.md) are off and every replica's pool before scaling. [Compose service reference](https://docs.docker.com/reference/compose-file/services/)
 
 ## Backups, rollback and smoke checks
 
@@ -234,6 +236,10 @@ Drain older APIs and workers before applying migrations through `0007_assignment
 ## Phase 9 dispatch configuration
 
 The production Compose file passes `SURGE_ENABLED` (default false) and `SURGE_REFRESH_MS` (default 3000, range 2000–5000 milliseconds). Keep flags consistent across APIs and standalone workers. The [pressure read](SURGE.md) uses existing grants and the existing pool. In combined mode allow one additional transient connection for the refresh, leaving five of ten with four busy lanes. Monitor refresh failures, age, expiry delay and waiting by cohort before enabling. Disable the flag to restore baseline priority. This phase stays local.
+
+## Phase 10 rate limit configuration
+
+The production Compose file passes `RATE_LIMIT_ENABLED` (default false), `RATE_LIMIT_CLEANUP_SECONDS` (default 60) and `TRUSTED_PROXIES` (default empty). Behind host Nginx the container sees every client as the Docker gateway. Inspect the API's Docker network for its gateway and set `TRUSTED_PROXIES` to that address before enabling limits. Otherwise all public clients share one login and one provisioning allowance. Never list a range that contains clients. Follow the [enabling and rollback steps](RATE_LIMITING.md#enabling). Rotating `JWT_SECRET` also resets allowances. This phase stays local.
 
 ## SSE and frontend
 

@@ -1,5 +1,16 @@
 # Technical walkthrough
 
+## Phase 10 distributed rate limiting
+
+1. **Why is a process-local limit insufficient?** Two APIs would each grant a full allowance, and a restart would clear it. Run `pnpm limits:smoke` and watch one actor alternate between containers.
+2. **How is the limit atomic?** One [conditional upsert](RATE_LIMITING.md#atomic-shared-state) decides under the row lock. A waiting request evaluates the row left by the previous one. In the race test 100 parallel calls admit exactly 10.
+3. **Why limit actors instead of addresses?** All 410 evaluator actors can share one address. The actor comes from the verified token, so headers cannot choose another allowance. Login has no actor yet, so it uses the address.
+4. **How do bursts work?** One timestamp may run ahead of the clock by up to the burst. Support allows ten at once, then one every six seconds. There is no window boundary to exploit.
+5. **How is Retry-After calculated?** Subtract the allowed backlog from the current backlog and round up to a whole second. Waiting that long always admits one request, unless the same actor spends it elsewhere.
+6. **Why exempt payment callbacks?** Checking the signature costs less than recording a counter, and an address limit could block a valid settlement. Signature, replay and amount checks still protect the route.
+7. **What stops the table growing?** Each subject has one row per policy. A past timestamp means the same as no row, so small batches can delete it without changing any decision.
+8. **What happens when PostgreSQL fails?** Login, provisioning and support return 503. Other routes skip the limit, and keep their normal checks. An undecided request is never called a 429.
+
 ## Phase 9 surge-aware assignment
 
 1. **How is demand measured?** Group paid READY pickups with open requests and no valid pending offer into [kilometre cubes](SURGE.md#demand-and-supply). A future retry still contributes demand.

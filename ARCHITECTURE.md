@@ -33,7 +33,7 @@ One typed Kysely instance serves readiness, identity reads and writes in each AP
 
 Fastify JWT signs and verifies HS256 with a 32-byte runtime key. Verification requires the expected issuer, audience, UUID subject, role and timestamps. The authentication hook reads the active actor by ID and compares its role to the claim. Route policies then use the database-derived principal to enforce ownership and explicit role grants. Browser tracking uses `fetch` with an Authorization header and consumes a streaming response.
 
-Argon2id hashes use 19 MiB of memory, two passes and parallelism of one. Wrong passwords, unknown logins and inactive actors share one 401 message and execute a verification with the same cost parameters. Login limits each socket IP to ten attempts per minute per process and caps simultaneous login work at four. Multi-instance deployments would need shared abuse controls and an explicit trusted proxy configuration. [OWASP password storage guidance](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html).
+Argon2id hashes use 19 MiB of memory, two passes and parallelism of one. Wrong passwords, unknown logins and inactive actors share one 401 message and execute a verification with the same cost parameters. Login limits each client address to ten attempts per minute per process and caps simultaneous login work at four. Multi-instance deployments use the [shared limits](docs/RATE_LIMITING.md) and an explicit trusted proxy configuration. [OWASP password storage guidance](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html).
 
 Evaluator provisioning assigns UUIDs before insertion and does one bulk write per nonempty table in one transaction. Token signing runs before commit, and the HTTP success response is sent after commit. A failed write or signature rolls back the actors and profiles. Each call stamps a new batch UUID for provenance. Roles and ownership determine access across batches. See the [evaluation contract and assumptions](docs/API_CONTRACT.md#evaluation-fixture-assumptions).
 
@@ -118,6 +118,10 @@ The authorized read joins the active route by rider and computes just the custom
 ## Phase 9 geographic pressure
 
 Each enabled worker process shares one bounded [pressure snapshot](docs/SURGE.md) across its lanes. A separate database read aggregates current pickups and unoccupied slots. The claim prioritises due expirations and ranks a bounded queue window before acquiring one order lock. Admin reads use fresh evidence. The existing profile locks, live slot constraints and batch acceptance remain authoritative.
+
+## Phase 10 distributed rate limiting
+
+Migration `0012_rate_limits` adds an unlogged table with one timestamp per policy and keyed subject. A hook after authentication runs one conditional upsert, so all API processes share each allowance. It commits before the handler starts and holds no connection afterwards. Login and provisioning use the client address. Signed payments, probes and workers are exempt. Each API removes expired rows in bounded batches. Limits are admission control only. Order, payment and dispatch constraints remain authoritative. See the [design and measurements](docs/RATE_LIMITING.md).
 
 ## Planned system
 

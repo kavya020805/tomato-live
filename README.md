@@ -12,6 +12,8 @@ Optional [two-order batching](docs/BATCHING.md) adds rider guidance and customer
 
 Optional [surge-aware dispatch](docs/SURGE.md) prioritises waiting orders by nearby free capacity before the worker selects the nearest eligible rider. Set `SURGE_ENABLED=true` on the API and worker to enable it locally. The ADMIN `GET /api/admin/surge` endpoint reports aggregate demand in either mode. Phase 9 is disabled by default and the public release predates it.
 
+Optional [distributed rate limiting](docs/RATE_LIMITING.md) shares per-actor and per-address request allowances across API instances through PostgreSQL. Set `RATE_LIMIT_ENABLED=true` on every API after migration. The default is off and the public release predates it. Behind a proxy, set `TRUSTED_PROXIES` first.
+
 ## Local setup
 
 Use Node.js `24.24.0` from `.node-version`, pnpm `10.34.10` from `package.json`, and Docker with Linux containers and Compose. On a machine with several Node installations, select the pinned version in your current shell. Corepack can run the pinned pnpm without installing a global shim.
@@ -58,6 +60,9 @@ Compose uses `127.0.0.1:5433` for database access and persists data in the `post
 | `TRACKING_MAX_STREAMS`               | Per-process tracking limit from 1 to 2000. Defaults to 512.                                                                |
 | `TRACKING_MAX_STREAMS_PER_ACTOR`     | Per-actor tracking limit per process from 1 to 20. Defaults to 4.                                                          |
 | `ENABLE_EVAL_ENDPOINTS`              | Exact `true` registers unauthenticated evaluation provisioning. Defaults to `false`.                                       |
+| `RATE_LIMIT_ENABLED`                 | Exact `true` enables [shared request limits](docs/RATE_LIMITING.md). Defaults to `false`.                                  |
+| `RATE_LIMIT_CLEANUP_SECONDS`         | Interval for expired-row cleanup and log summaries, from 5 to 3600 seconds. Defaults to 60.                                |
+| `TRUSTED_PROXIES`                    | Comma-separated proxy addresses or CIDR ranges allowed to set `X-Forwarded-For`. Defaults to none.                         |
 | `POSTGRES_USER`, `POSTGRES_DB`       | Compose database initialization. Both default to `tomato_live`                                                             |
 | `POSTGRES_PASSWORD`, `POSTGRES_PORT` | Compose password and published port. Password required, port defaults to `5433`                                            |
 
@@ -87,6 +92,8 @@ Use `pnpm` directly when the pinned version is active, or prefix it with `corepa
 Run `pnpm db:migrate`, then `pnpm dev` and `pnpm worker` in separate terminals. To run both in the API process set `DISPATCH_WORKER_ENABLED=true` and start only the API. Production Compose enables this by default. A paid READY transition queues matching. Send a fresh rider ping near the pickup and poll the [offers route](docs/API_CONTRACT.md#rider-offers). Accept the intended offer, then post `PICKED_UP` and `DELIVERED` as the assigned rider. Each step uses the rider’s bearer token.
 
 Build `docker build -t tomato-live-api:smoke .` before `pnpm payment:smoke` (signed checkout through real expiry), `pnpm dispatch:bench` (isolated two-process burst) or `pnpm reuse:bench` (300 HTTP deliveries with simulated timing). See [dispatch design and measurements](docs/DISPATCH.md).
+
+Build `docker build -t tomato-live-api:phase10 .` before `pnpm limits:smoke` or the `pnpm limits:bench` [workloads](docs/RATE_LIMITING.md#reproduce).
 
 For the [Phase 5C reliability audit](docs/RELIABILITY.md), use the same image and run `pnpm reliability 51`, `pnpm reliability 73` and `pnpm reliability recovery` separately. These opt-in commands create fresh local Docker resources, reconcile PostgreSQL state and save aggregate evidence under ignored `.tools/` directories.
 
@@ -159,6 +166,7 @@ To exercise the whole flow in isolation, run `docker build -t tomato-live-api:sm
 | M7 grounded AI support                                                 | Implemented and [verified with Groq](docs/SUPPORT.md#hosted-verification). |
 | G1 dispatch race tests and G2 simulator                                | G1 tested through delivery and slot reuse. G2 remains planned.             |
 | B1 compatible route batching                                           | Phase 8B locally. [Rider guidance and customer ETA](docs/BATCHING.md).     |
+| B3 endpoint-specific rate limiting                                     | Phase 10 locally. [Shared limits](docs/RATE_LIMITING.md), off by default.  |
 | Other bonuses, operations dashboard and actor workflows                | Planned                                                                    |
 
 ### Test logins

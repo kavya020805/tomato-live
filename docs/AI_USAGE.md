@@ -1,5 +1,9 @@
 # AI usage log
 
+## 25 December 2026 — Phase 10
+
+Claude Code designed and implemented the shared request limits, migration, tests, Docker workloads and documentation. Verification used synthetic actors, signed test payments and disposable local containers. It also found and corrected a misplaced grant in the release script. Limits use fixed arithmetic in PostgreSQL and no model. No external inference, provider credits or production access were involved.
+
 ## 24–25 December 2026 — Phase 9
 
 Codex implemented the geographical pressure calculation, worker priority, ADMIN aggregate route, tests and disposable Docker comparisons. The [measurements](SURGE.md#results) use synthetic orders, signed test payments and actual PostgreSQL deadlines. The scheduler uses deterministic arithmetic and local database evidence. No external model calls or production access were involved. Claude Code audited the result, fixed the expiry probe fallback and added its regression test.

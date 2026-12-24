@@ -33,6 +33,12 @@ Only two completed provider rounds with validated function calls and an evidence
 
 Both routes require a bearer token and return `Cache-Control: no-store`. The existing error envelope includes the request ID. Invalid input returns 400, absent, invalid or inactive authentication 401, prohibited roles 403, and foreign or missing support orders 404. Oversized and unsupported bodies return 413 and 415 respectively. Evaluator confirmation remains open for payloads, tool names, thresholds and codes.
 
+## Rate limits
+
+With `RATE_LIMIT_ENABLED=true`, limited routes return `RateLimit-Policy` and `RateLimit` headers. A caller over its allowance receives 429 with `RATE_LIMIT_EXCEEDED`, `Retry-After` in whole seconds and `Cache-Control: no-store`. No request work has happened at that point. Retry the same request, including the same `Idempotency-Key`, after the wait.
+
+Limits apply to the authenticated actor, or to the client address for login and provisioning. Login, provisioning and support return 503 with `RATE_LIMIT_UNAVAILABLE` and `Retry-After: 1` if the allowance cannot be checked. The payment webhook, probes and documentation are never limited. No new request header or credential is required. With the flag off, only login is throttled and it keeps the code `TOO_MANY_REQUESTS`. See the [limits and a response example](RATE_LIMITING.md#policies). The values are provisional.
+
 ## Surge intelligence
 
 `GET /api/admin/surge` requires an active ADMIN bearer token. The response uses `Cache-Control: no-store` and the standard error envelope. Optional filters are `level` (NORMAL, ELEVATED, HIGH or CRITICAL), `limit` (1–50, default 20) and `after` (exclusive cube ID in lexicographic order). Use the returned `next_after` with the same filters until it is null. Each page reads current data.
@@ -231,7 +237,7 @@ All routes return `401` for missing or invalid authentication, `400` for invalid
 
 The customer ETA in GET order, tracking and support can include `shared_delivery: true` for a live route-prefix estimate. The field is absent for direct, unavailable and terminal estimates. The method remains `GEOGRAPHIC_ESTIMATE` with LOW confidence for shared estimates. No partner details or internal route versions are returned. A route-only patch keeps the current cursor. [Calculation and example](ETA.md#confirmed-shared-deliveries)
 
-`GET /api/orders/:id/track` requires an active owning CUSTOMER bearer JWT. Missing, invalid or inactive authentication returns 401. Any other role returns 403. Missing and foreign orders share 404. Invalid input returns 400. Process and actor limits return 429. Tracking reads that fail during admission can return 503.
+`GET /api/orders/:id/track` requires an active owning CUSTOMER bearer JWT. Missing, invalid or inactive authentication returns 401. Any other role returns 403. Missing and foreign orders share 404. Invalid input returns 400. Process and actor stream limits return 429, as does the separate [admission rate](#rate-limits). Tracking reads that fail during admission can return 503.
 
 HTTP 200 uses `text/event-stream`. A new stream emits a `snapshot` with an ETA object, then `status`, `payment`, `assignment`, `location` and `eta` as relevant state changes. `completed` and `cancelled` carry terminal ETA and end the stream. A reconnect with `Last-Event-ID` can receive durable lifecycle events before its current snapshot. Fresh position is available only through an active assignment. [Event shapes, cursor rules, privacy and authenticated fetch examples](TRACKING.md).
 
@@ -281,3 +287,4 @@ Order lookup precedes replay classification. Only a committed success consumes a
 - Does the evaluator need higher count or capacity limits, longer token lifetimes, a different placement radius, or initial rider staging coordinates? What deployment isolation or fixture retention does the evaluator expect between independent runs?
 - What timestamp skew is allowed on the payment webhook? Does the sender issue multiple signatures or additional event types?
 - Does support evaluation require specific tool names, reason codes, or payload fields?
+- What request rates and which 429 fields does the evaluator use to assess endpoint-specific rate limiting?
