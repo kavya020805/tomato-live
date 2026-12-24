@@ -1,3 +1,4 @@
+import { sql } from 'kysely';
 import { execFileSync } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -56,8 +57,13 @@ export function port(container: string, internal: string) {
 export function connectDatabase() {
   return openDatabase(database(port(postgres, '5432')), createLogger('silent'));
 }
-export async function start(embedded = true, batching = false) {
-  if (batching) image = 'tomato-live-api:phase8a';
+export async function start(
+  embedded = true,
+  batching = false,
+  measureQueries = false,
+) {
+  if (measureQueries) image = 'tomato-live-api:phase8b';
+  else if (batching) image = 'tomato-live-api:phase8a';
   const endpoint = docker(
     'context',
     'inspect',
@@ -77,6 +83,9 @@ export async function start(embedded = true, batching = false) {
     '-p',
     '127.0.0.1::5432',
     postgisImage,
+    ...(measureQueries
+      ? ['-c', 'shared_preload_libraries=pg_stat_statements']
+      : []),
   );
   await until(async () =>
     docker(
@@ -126,7 +135,10 @@ export async function start(embedded = true, batching = false) {
     await until(async () => (await fetch(url + '/ready')).ok);
     urls.push(url);
   }
-  return connectDatabase();
+  const db = connectDatabase();
+  if (measureQueries)
+    await sql`CREATE EXTENSION pg_stat_statements`.execute(db);
+  return db;
 }
 
 export type Db = Awaited<ReturnType<typeof start>>;

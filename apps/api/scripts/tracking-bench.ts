@@ -37,10 +37,11 @@ import {
 
 type Stream = Awaited<ReturnType<typeof openTracking>>;
 const processCount = process.argv[2] === '300' ? 300 : 100;
+const batching = process.argv.includes('--batching');
 const rounds = 13;
 const readers: Stream[] = [];
 const report: Record<string, unknown> = {
-  phase: '6B',
+  phase: batching ? '8B' : '6B',
   subscribers: processCount,
   riders: 100,
   rounds,
@@ -304,7 +305,7 @@ async function outage() {
     'failed closed and recovered persisted state and live delivery';
 }
 
-async function prepare() {
+async function prepare(database: Db) {
   const center = { lat: 24, lng: 73 };
   const {
     riders,
@@ -315,9 +316,9 @@ async function prepare() {
     undefined,
     {
       riders: 100,
-      customers: 100,
+      customers: batching ? 200 : 100,
       restaurants: 1,
-      rider_capacity: 1,
+      rider_capacity: batching ? 2 : 1,
       near: center,
     },
   );
@@ -325,8 +326,22 @@ async function prepare() {
   await batch(riders, async (rider) => {
     await ping(rider, center.lat, center.lng, 1);
   });
-  await batch(customers, async (buyer) => {
-    const id = await order(buyer, store!);
+  const pickup = (
+    await sql<{
+      lat: number;
+      lng: number;
+    }>`SELECT ST_Y(pickup_location::geometry) AS lat, ST_X(pickup_location::geometry) AS lng FROM restaurant_profiles WHERE actor_id=${store!.id}`.execute(
+      database,
+    )
+  ).rows[0]!;
+  await batch(customers, async (buyer, i) => {
+    const id = await order(
+      buyer,
+      store!,
+      batching
+        ? { lat: pickup.lat + 0.01 + (i % 2) * 0.0001, lng: pickup.lng }
+        : undefined,
+    );
     buyers.set(id, buyer);
     await pay(id);
     await transition(id, store!, 'ACCEPTED', { api: 1 });
@@ -337,7 +352,19 @@ async function prepare() {
     ids[i] = await takeOffer(rider);
   });
   assert.equal(new Set(ids).size, 100);
-  return { riders, ids, buyers, center };
+  const partners: string[] = [];
+  if (batching) {
+    await batch(riders, async (rider, i) => {
+      partners[i] = await takeOffer(rider);
+    });
+    const active =
+      await sql`SELECT id FROM rider_routes WHERE state='ACTIVE'`.execute(
+        database,
+      );
+    assert.equal(active.rows.length, 100);
+    report.confirmed = active.rows.length;
+  }
+  return { riders, ids, buyers, center, partners };
 }
 
 async function samplePools(database: Db, addresses: string[]) {
@@ -352,10 +379,21 @@ async function samplePools(database: Db, addresses: string[]) {
 }
 
 async function measure(database: Db) {
-  const { riders, ids, buyers, center } = await prepare();
+  const { riders, ids, buyers, center, partners } = await prepare(database);
   const planKeys = ids
     .slice(0, 64)
     .map((id) => ({ orderId: id, actorId: buyers.get(id)!.id }));
+  if (batching) {
+    await sql`INSERT INTO rider_routes (rider_id,order_a,order_b,state,stops,meters,seconds,decision)
+      SELECT rider_id,order_a,order_b,'DELIVERED',ARRAY[]::text[],0,0,'{}' FROM rider_routes
+      CROSS JOIN generate_series(1,200) WHERE state='ACTIVE';
+      INSERT INTO dispatch_offers (order_id,rider_id,attempt,slot,created_at,expires_at,state,resolved_at)
+      SELECT order_id,rider_id,i+1,slot,created_at-interval '1 day',expires_at-interval '1 day','EXPIRED',expires_at-interval '1 day'
+      FROM dispatch_offers CROSS JOIN generate_series(1,100) i WHERE state='ACCEPTED';
+      ANALYZE orders; ANALYZE rider_routes; ANALYZE dispatch_offers; SELECT pg_stat_statements_reset()`.execute(
+      database,
+    );
+  }
   const query = trackingStateQuery(planKeys);
   const plan = await database.transaction().execute(async (tx) => {
     await query.execute(tx);
@@ -462,6 +500,8 @@ async function measure(database: Db) {
       ),
     );
   };
+  const partnerPickup = new Map<number, number>();
+  const routeChanges: number[] = [];
   let lifecycle = 0;
   let etaEvents = 0;
   const etaMovementLatency: number[] = [];
@@ -497,6 +537,15 @@ async function measure(database: Db) {
         } else if (frame.event === 'eta') {
           const eta = frame.data.eta as DeliveryEta;
           etaEvents++;
+          const changedAt = partnerPickup.get(rider);
+          if (
+            changedAt !== undefined &&
+            eta.shared_delivery &&
+            eta.stage === 'TO_CUSTOMER' &&
+            !precedingPing
+          ) {
+            routeChanges.push(performance.now() - changedAt);
+          }
           // Correlate same-stage ETA with the immediately preceding fix only
           // when the DB sample is within one second of the fix's receipt.
           const sampleLagMs =
@@ -545,6 +594,17 @@ async function measure(database: Db) {
         await ping(rider, lat, center.lng, 1 - (i % 2));
         confirmations[i]!.set(lat, performance.now());
       });
+      if (batching && round === 4) {
+        await wait(1000);
+        await batch(riders, async (rider, i) => {
+          partnerPickup.set(i, performance.now());
+          await transition(partners[i]!, rider, 'PICKED_UP', {
+            api: 1 - (i % 2),
+          });
+        });
+        await wait(1000);
+        partnerPickup.clear();
+      }
       if (round === 2)
         await batch(riders, async (rider, i) => {
           await transition(ids[i]!, rider, 'PICKED_UP', { api: 1 - (i % 2) });
@@ -555,6 +615,19 @@ async function measure(database: Db) {
       await transition(ids[i]!, rider, 'DELIVERED', { api: 1 - (i % 2) });
     });
     await Promise.all(consumers);
+    if (batching) {
+      await batch(riders, async (rider, i) => {
+        await transition(partners[i]!, rider, 'DELIVERED');
+      });
+      assert.equal(routeChanges.length, processCount);
+      report.routeChanges = percentiles(routeChanges);
+      report.statements = (
+        await sql`SELECT count(*)::int AS fingerprints,sum(calls)::int AS calls,
+        sum(calls) FILTER (WHERE query LIKE '%WITH ORDINALITY AS requested%')::int AS state_reads,
+        sum(calls) FILTER (WHERE query LIKE '%INSERT INTO rider_locations AS current%')::int AS gps_writes
+        FROM pg_stat_statements`.execute(database)
+      ).rows[0];
+    }
   } finally {
     collecting.abort();
     await Promise.allSettled([sampling, memoryFirst, midway]);
@@ -647,8 +720,8 @@ async function shutdown(database: Db) {
 }
 
 try {
-  db = await start(false);
-  launchWorker();
+  db = await start(false, batching, batching);
+  launchWorker(batching);
   step = 'HTTP workflow';
   await smoke(db);
   await db.destroy();
