@@ -1,5 +1,7 @@
 import { isIP } from 'node:net';
 
+import { defaults } from './batching/planner.ts';
+
 const logLevels = [
   'fatal',
   'error',
@@ -95,11 +97,50 @@ function trackingConfig(env: NodeJS.ProcessEnv) {
   };
 }
 
+export function batchingConfig(env: NodeJS.ProcessEnv) {
+  const flag = env.BATCHING_ENABLED ?? 'false';
+  if (flag !== 'true' && flag !== 'false')
+    throw new ConfigError('BATCHING_ENABLED must be true or false.');
+  const policy = {
+    pickupMeters: integer(
+      env,
+      'BATCH_PICKUP_METERS',
+      defaults.pickupMeters,
+      1,
+      3000,
+    ),
+    existingSeconds: integer(
+      env,
+      'BATCH_EXISTING_SECONDS',
+      defaults.existingSeconds,
+      1,
+      300,
+    ),
+    newSeconds: integer(env, 'BATCH_NEW_SECONDS', defaults.newSeconds, 1, 600),
+    detourPercent: integer(
+      env,
+      'BATCH_DETOUR_PERCENT',
+      defaults.detourPercent,
+      1,
+      100,
+    ),
+    savingMeters: integer(
+      env,
+      'BATCH_SAVING_METERS',
+      defaults.savingMeters,
+      1,
+      3000,
+    ),
+  };
+  return flag === 'true' ? policy : null;
+}
+
 export function dispatchConfig(env: NodeJS.ProcessEnv) {
   const enabled = env.DISPATCH_WORKER_ENABLED ?? 'false';
   if (enabled !== 'false' && enabled !== 'true')
     throw new ConfigError('DISPATCH_WORKER_ENABLED must be true or false.');
   return {
+    batching: batchingConfig(env),
     enabled: enabled === 'true',
     concurrency: integer(env, 'DISPATCH_WORKER_CONCURRENCY', 2, 1, 4),
     pollMs: integer(env, 'DISPATCH_POLL_INTERVAL_MS', 250, 50, 5000),

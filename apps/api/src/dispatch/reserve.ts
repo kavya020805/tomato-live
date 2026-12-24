@@ -35,7 +35,7 @@ export async function reserve(
 ) {
   const rider = (await candidateQuery(orderId, radius).execute(tx)).rows[0]
     ?.actor_id;
-  if (!rider) return 'unavailable';
+  if (!rider) return { outcome: 'unavailable' } as const;
 
   // Wait for concurrent account/location edits before taking the snapshot
   // used for the slot search, freshness check and offer clock.
@@ -43,7 +43,7 @@ export async function reserve(
     await sql`SELECT a.id FROM actors a JOIN rider_locations l ON l.rider_id = a.id
     WHERE a.id = ${rider} FOR SHARE OF a,l`.execute(tx);
 
-  if (!stable.rows.length) return 'contended';
+  if (!stable.rows.length) return { outcome: 'contended' } as const;
 
   const result = await sql<{ order_id: string }>`
     WITH inserted AS (
@@ -65,5 +65,7 @@ export async function reserve(
     UPDATE dispatch_requests q SET next_attempt_at = i.expires_at, misses = 0
     FROM inserted i WHERE q.order_id = i.order_id RETURNING q.order_id
   `.execute(tx);
-  return result.rows.length ? 'offered' : 'contended';
+  return result.rows.length
+    ? ({ outcome: 'offered', rider } as const)
+    : ({ outcome: 'contended' } as const);
 }

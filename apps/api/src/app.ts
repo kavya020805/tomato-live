@@ -141,7 +141,7 @@ export function createApp(
   // Register routes after Swagger so its onRoute hook can discover them.
   app.register(async (routes) => {
     await registerIdentityRoutes(routes, database.db);
-    registerOffers(routes, database.db);
+    registerOffers(routes, database.db, config.dispatch.batching);
     routes.register(async (support) =>
       registerSupport(support, database.db, inference),
     );

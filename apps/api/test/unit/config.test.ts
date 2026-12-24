@@ -8,7 +8,13 @@ describe('loadConfig', () => {
   it('uses safe local defaults and allows deployment overrides', () => {
     expect(loadConfig(testEnv)).toEqual({
       supportAI: { state: 'disabled' },
-      dispatch: { enabled: false, concurrency: 2, pollMs: 250, radius: 3000 },
+      dispatch: {
+        batching: null,
+        enabled: false,
+        concurrency: 2,
+        pollMs: 250,
+        radius: 3000,
+      },
       tracking: {
         listenerUrl: DATABASE_URL,
         heartbeatMs: 15000,
@@ -41,6 +47,33 @@ describe('loadConfig', () => {
       tokenLifetimeSeconds: 120,
       enableEvalEndpoints: true,
     });
+  });
+
+  it('bounds batching configuration and applies overrides only when enabled', () => {
+    expect(
+      loadConfig({
+        ...testEnv,
+        BATCHING_ENABLED: 'true',
+        BATCH_PICKUP_METERS: '500',
+      }).dispatch.batching,
+    ).toEqual({
+      pickupMeters: 500,
+      existingSeconds: 180,
+      newSeconds: 240,
+      detourPercent: 30,
+      savingMeters: 100,
+    });
+    for (const [key, value] of [
+      ['BATCHING_ENABLED', '1'],
+      ['BATCH_PICKUP_METERS', '0'],
+      ['BATCH_EXISTING_SECONDS', '301'],
+      ['BATCH_NEW_SECONDS', '1.5'],
+      ['BATCH_DETOUR_PERCENT', '101'],
+      ['BATCH_SAVING_METERS', '-1'],
+    ] as const)
+      expect(() => loadConfig({ ...testEnv, [key]: value })).toThrow(
+        ConfigError,
+      );
   });
 
   it('validates tracking limits and passes through the direct TLS URL', () => {

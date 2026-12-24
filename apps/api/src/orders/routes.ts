@@ -133,6 +133,7 @@ export function registerOrderRoutes(
         principal(request),
         request.body.status,
         request.body.reason,
+        (batching) => request.log.info({ batching }, 'Route updated'),
       ),
   );
 }

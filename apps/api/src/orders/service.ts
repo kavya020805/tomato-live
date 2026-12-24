@@ -10,6 +10,8 @@ import type { OrderStatus, OrderTables } from './model.ts';
 import { OrderError, planTransition, requireOrderAccess } from './policy.ts';
 import type { CreateBody, OrderResponse } from './schemas.ts';
 
+import { advance, type Observe } from '../batching/service.ts';
+
 type Database = Kysely<DatabaseTables>;
 type Order = Selectable<OrderTables['orders']>;
 
@@ -233,32 +235,41 @@ function missingOrder(actor: Actor) {
   );
 }
 
-export function transitionOrder(
+export async function transitionOrder(
   db: Database,
   id: string,
   actor: Actor,
   status: OrderStatus,
   reason?: string,
+  observe?: Observe,
 ) {
-  return db
+  let routeChange: Record<string, unknown> | undefined;
+  const response = await db
     .transaction()
     .setIsolationLevel('read committed')
     .execute(async (tx) => {
       // Payment and dispatch writers acquire this order lock before related rows.
-      const order = await byId(tx, id).forUpdate().executeTakeFirst();
+      const order = await byId(tx, id).forNoKeyUpdate().executeTakeFirst();
       if (!order) throw missingOrder(actor);
       // A fresh statement sees an acceptance that committed during the order lock wait.
-      const assignment =
-        actor.role === 'RIDER'
-          ? (
-              await sql<{ orderId: string; riderId: string; active: boolean }>`
-        SELECT order_id AS "orderId", rider_id AS "riderId", true AS active
-        FROM dispatch_offers WHERE order_id = ${id} AND rider_id = ${actor.id}
-          AND slot_limit IS NOT NULL AND state = 'ACCEPTED' FOR UPDATE
+      const assigned =
+        actor.role === 'RIDER' ||
+        (actor.role === 'ADMIN' &&
+          status === 'CANCELLED' &&
+          order.status === 'READY');
+      const assignment = assigned
+        ? (
+            await sql<{ orderId: string; riderId: string; active: boolean }>`
+        SELECT d.order_id AS "orderId", d.rider_id AS "riderId", true AS active
+        FROM dispatch_offers d JOIN rider_profiles p ON p.actor_id = d.rider_id
+        WHERE d.order_id = ${id} AND d.slot_limit IS NOT NULL AND d.state = 'ACCEPTED'
+          AND (${actor.role === 'ADMIN'} OR d.rider_id = ${actor.id})
+        FOR NO KEY UPDATE OF p
       `.execute(tx)
-            ).rows[0]
-          : undefined;
+          ).rows[0]
+        : undefined;
       const change = planTransition(order, actor, status, reason, assignment);
+      const rider = assignment?.riderId;
       const updated = await tx
         .updateTable('orders')
         .set({
@@ -316,10 +327,19 @@ export function transitionOrder(
           RETURNING offer_id`.execute(tx);
         if (!released.rows.length) throw new Error('Missing active assignment');
       }
+      if (
+        rider &&
+        (status === 'PICKED_UP' ||
+          status === 'DELIVERED' ||
+          status === 'CANCELLED')
+      )
+        routeChange = await advance(tx, rider, id, status);
       return orderResponse(
         updated,
         await orderItems(tx, id),
         status === 'PICKED_UP' ? assignment?.riderId : undefined,
       );
     });
+  if (routeChange) observe?.(routeChange);
+  return response;
 }

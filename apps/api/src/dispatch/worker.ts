@@ -17,7 +17,12 @@ export function startWorker(
     let delay = pollMs;
     while (!signal.aborted) {
       try {
-        const outcome = await processOne(db, radius);
+        const outcome = await processOne(
+          db,
+          radius,
+          config.batching,
+          (batching) => log.info({ batching }, 'Batch preview'),
+        );
         delay = pollMs;
         if (outcome !== 'idle') {
           log.debug({ lane, outcome }, 'Dispatch transaction completed');

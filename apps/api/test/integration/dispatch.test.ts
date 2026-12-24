@@ -450,7 +450,13 @@ it.each([
     const logger = createLogger('error', {
       write: (line) => errors.push(line),
     });
-    const config = { enabled: true, concurrency: 2, radius: 3000, pollMs: 50 };
+    const config = {
+      batching: null,
+      enabled: true,
+      concurrency: 2,
+      radius: 3000,
+      pollMs: 50,
+    };
     const workers = [db, other].map((pool) =>
       startWorker(pool, config, logger),
     );

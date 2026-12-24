@@ -12,10 +12,13 @@ import {
 } from '../identity/auth.ts';
 import { uuidSchema } from '../identity/model.ts';
 
+import type { Policy } from '../batching/planner.ts';
+
 const closed = { additionalProperties: false };
 export function registerOffers(
   app: FastifyInstance,
   db: Kysely<DatabaseTables>,
+  policy: Policy | null,
 ) {
   app.get<{ Params: { id: string } }>(
     '/api/riders/:id/offers',
@@ -120,6 +123,8 @@ export function registerOffers(
         db,
         rider,
         request.params.offerId.toLowerCase(),
+        policy,
+        (batching) => request.log.info({ batching }, 'Batch decision'),
       );
       if (result === 'inactive') return unauthorized(reply);
       if (result === 'missing')

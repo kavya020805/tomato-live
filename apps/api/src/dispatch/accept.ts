@@ -1,10 +1,15 @@
 import { sql, type Kysely } from 'kysely';
 import type { DatabaseTables } from '../db/database.ts';
 
+import { assess, type Observe } from '../batching/service.ts';
+import type { Policy } from '../batching/planner.ts';
+
 export async function acceptOffer(
   db: Kysely<DatabaseTables>,
   rider: string,
   offer: string,
+  policy: Policy | null,
+  observe: Observe,
 ) {
   // Discover the lock key only. Revalidate the exact row after locking its order.
   const hint = await sql<{ order_id: string }>`
@@ -13,7 +18,8 @@ export async function acceptOffer(
   const id = hint.rows[0]?.order_id;
   if (!id) return 'missing';
 
-  return db
+  let decision: Record<string, unknown> | undefined;
+  const response = await db
     .transaction()
     .setIsolationLevel('read committed')
     .execute(async (tx) => {
@@ -21,7 +27,8 @@ export async function acceptOffer(
         .selectFrom('orders')
         .select(['status', 'version', 'payment_status'])
         .where('id', '=', id)
-        .forUpdate()
+        // Route FKs take KEY SHARE on the partner order, compatible with this lock.
+        .forNoKeyUpdate()
         .executeTakeFirst();
       if (
         !order ||
@@ -48,7 +55,7 @@ export async function acceptOffer(
         .selectFrom('rider_profiles')
         .select('capacity')
         .where('actor_id', '=', rider)
-        .forShare()
+        .forNoKeyUpdate()
         .executeTakeFirst();
       if (!profile) return 'conflict';
       const actor = await tx
@@ -97,6 +104,10 @@ export async function acceptOffer(
     `.execute(tx);
       if (!closed.rows.length)
         throw new Error('Dispatch request was not closed');
+      if (profile.capacity > 2 || (profile.capacity === 2 && policy))
+        decision = await assess(tx, rider, id, policy, false);
       return result;
     });
+  if (decision) observe(decision);
+  return response;
 }

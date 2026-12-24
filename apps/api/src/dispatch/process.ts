@@ -2,14 +2,23 @@ import { sql, type Kysely, type Transaction } from 'kysely';
 import type { DatabaseTables } from '../db/database.ts';
 import { reserve } from './reserve.ts';
 
+import { assess, type Observe } from '../batching/service.ts';
+import type { Policy } from '../batching/planner.ts';
+
 export function cancelOffers(tx: Transaction<DatabaseTables>, orderId: string) {
   return sql`UPDATE dispatch_offers
     SET state = 'CANCELLED', resolved_at = statement_timestamp(), slot_limit = NULL
     WHERE order_id = ${orderId} AND slot_limit IS NOT NULL`.execute(tx);
 }
 
-export function processOne(db: Kysely<DatabaseTables>, radius: number) {
-  return db
+export async function processOne(
+  db: Kysely<DatabaseTables>,
+  radius: number,
+  policy: Policy | null = null,
+  observe?: Observe,
+) {
+  let preview: Record<string, unknown> | undefined;
+  const result = await db
     .transaction()
     .setIsolationLevel('read committed')
     .execute(async (tx) => {
@@ -51,7 +60,9 @@ export function processOne(db: Kysely<DatabaseTables>, radius: number) {
         // The deadline is already due. Commit release before the next claim.
         return 'expired';
       }
-      const outcome = await reserve(tx, job.id, radius);
+      const { outcome, rider } = await reserve(tx, job.id, radius);
+      if (policy && rider)
+        preview = await assess(tx, rider, job.id, policy, true);
       if (outcome !== 'offered') {
         const contention = outcome === 'contended';
         await sql`UPDATE dispatch_requests SET
@@ -63,4 +74,6 @@ export function processOne(db: Kysely<DatabaseTables>, radius: number) {
       }
       return outcome;
     });
+  if (preview) observe?.(preview);
+  return result;
 }
