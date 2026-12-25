@@ -1,5 +1,15 @@
 # Technical walkthrough
 
+## Phase 11A competition simulator
+
+1. **Why use real HTTP instead of inserting orders?** Inserted rows skip authentication, signatures, validation, locks and rate limits, which are the parts under test. The simulator changes orders only through the [public contract](SIMULATOR.md#actors), so a result covers the whole path.
+2. **Why reconcile with SQL afterwards?** Each response describes one moment to one caller. Only the stored history shows whether a slot overlapped, a payment settled twice or a rider exceeded capacity between two reads. A [violation](SIMULATOR.md#independent-reconciliation) fails the run even if every response was 200.
+3. **What does a seed fix?** Locations, prices, arrivals, cooking times and special orders. It does not fix how concurrent requests interleave, so two runs can assign different riders. Compare totals and cohorts, not individual orders.
+4. **Why does simulated travel differ from a real trip?** Riders move in straight lines at a fixed speed with a detour factor. There are no roads or traffic, and modelled time runs four times faster. Offer deadlines, GPS freshness and latency keep [real time](SIMULATOR.md#movement-and-clocks).
+5. **How can one process run hundreds of actors?** Actors are small asynchronous loops. They share one timer queue and at most 32 requests in flight. Streams keep counters instead of frames, and samples and events have fixed limits.
+6. **How is production protected?** There is no target option. The simulator starts its own containers, accepts only literal loopback addresses, refuses redirects and remote Docker, and checks a [database marker](SIMULATOR.md#safety-boundaries) before any direct write.
+7. **How are feature configurations compared fairly?** Keep the image, seed, counts, movement rules and host fixed and change one flag. Independent work uses the nearest legal stop, so the baseline is not made slow on purpose. Run one trial at a time, alternate the order and report every trial.
+
 ## Phase 10 distributed rate limiting
 
 1. **Why is a process-local limit insufficient?** Two APIs would each grant a full allowance, and a restart would clear it. Run `pnpm limits:smoke` and watch one actor alternate between containers.

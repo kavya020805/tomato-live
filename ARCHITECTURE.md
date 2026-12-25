@@ -123,6 +123,10 @@ Each enabled worker process shares one bounded [pressure snapshot](docs/SURGE.md
 
 Migration `0012_rate_limits` adds an unlogged table with one timestamp per policy and keyed subject. A hook after authentication runs one conditional upsert, so all API processes share each allowance. It commits before the handler starts and holds no connection afterwards. Login and provisioning use the client address. Signed payments, probes and workers are exempt. Each API removes expired rows in bounded batches. Limits are admission control only. Order, payment and dispatch constraints remain authoritative. See the [design and measurements](docs/RATE_LIMITING.md).
 
+## Phase 11A competition simulator
+
+The [simulator](docs/SIMULATOR.md) is a separate Node process in `apps/api/scripts/simulator`. It starts two APIs, one worker and PostgreSQL in a disposable Docker network, drives them over loopback HTTP and SSE, and reads the database after its actors stop. The production image excludes the scripts, so no runtime path depends on it. Business state changes only through the public contract. Direct writes are limited to restaurant positions and one admin account, after a check that the database belongs to the run. No route, migration or production setting changed.
+
 ## Planned system
 
 ```mermaid

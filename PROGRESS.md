@@ -1,5 +1,14 @@
 # Project progress
 
+## Phase 11A · 25 December 2026 IST
+
+- The [competition simulator](docs/SIMULATOR.md) drives seeded customers, restaurants and riders over real HTTP and SSE against two APIs, one worker and PostgreSQL in disposable local containers. It then reconciles the stored history and exits nonzero on any violation. It has no target option and refuses non-loopback addresses. No application source, migration, route or production setting changed. **Nothing was deployed and production was not contacted.**
+- Node 24.24.0 and pnpm 10.34.10 passed `pnpm check` with **365 unit tests** and the production build. The complete PostgreSQL/PostGIS suite passed **268 integration tests** with no skips. Total **633**, including all 585 earlier tests.
+- [Required runs](docs/SIMULATOR.md#phase-11a-results) at `7f7ae6a` finished with zero violations, lost lifecycle events, unexpected rejections or remaining orders. Smoke with features off and on each delivered seven orders and cancelled three as requested. Development delivered 60 of 60. The competition run delivered **300 of 300** with 100 riders, 300 concurrent customer streams, capacity two and all features on.
+- The competition run created all orders in 60 seconds and delivered the last one after 828 seconds. It does not show 300 deliveries within 120 seconds. Riders always take the nearest legal stop, so an older order can wait behind newer work. The longest assignment-to-delivery time was 757 seconds.
+- A unit test caught a flaw in the mixed demand generator. The first smoke attempt and two reduced profile runs exited 1 because their time limits were too short. All passed with adequate time. The competition timeline lost late rider movement to its event limit. `d6324d3` fixes the sampling, with a unit test. The competition run was not repeated.
+- The production image, both Compose validations and signed payment smoke passed. The dependency audit found no known vulnerabilities. Redacted Gitleaks scans cover staged and outgoing work. A scan of the ignored reports flagged only the Git tree hash in `api_source_tree`, a false positive. [Hosted CI](https://github.com/kavya020805/tomato-live/actions/workflows/ci.yml) runs on main pushes.
+
 ## Phase 10 · 25 December 2026 IST
 
 - [Distributed rate limiting](docs/RATE_LIMITING.md) keeps one GCRA timestamp per policy and subject in PostgreSQL. A conditional upsert decides for every API instance. Thirteen policies use the verified actor, or the client address for login and provisioning. Signed payments, probes and workers are exempt. Rejections return 429 with `Retry-After` before any request work. The default is off. **Phase 10 is implemented locally, is not deployed and is not enabled in production.**

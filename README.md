@@ -12,6 +12,8 @@ Optional [two-order batching](docs/BATCHING.md) adds rider guidance and customer
 
 Optional [surge-aware dispatch](docs/SURGE.md) prioritises waiting orders by nearby free capacity before the worker selects the nearest eligible rider. Set `SURGE_ENABLED=true` on the API and worker to enable it locally. The ADMIN `GET /api/admin/surge` endpoint reports aggregate demand in either mode. Phase 9 is disabled by default and the public release predates it.
 
+The [competition simulator](docs/SIMULATOR.md) replays seeded evaluator-scale demand over real HTTP against disposable local containers, then reconciles PostgreSQL. It cannot target a remote server. Build `tomato-live-api:simulator` and run `pnpm simulator --profile smoke`.
+
 Optional [distributed rate limiting](docs/RATE_LIMITING.md) shares per-actor and per-address request allowances across API instances through PostgreSQL. Set `RATE_LIMIT_ENABLED=true` on every API after migration. The default is off and the public release predates it. Behind a proxy, set `TRUSTED_PROXIES` first.
 
 ## Local setup
@@ -85,6 +87,7 @@ Use `pnpm` directly when the pinned version is active, or prefix it with `corepa
 | `pnpm test`             | Run the Docker-independent unit suite                                                    |
 | `pnpm support:live`     | Opt in to four synthetic [Groq checks](docs/SUPPORT.md#hosted-verification) using Docker |
 | `pnpm test:integration` | Run the real PostgreSQL and PostGIS Testcontainers suite                                 |
+| `pnpm simulator`        | Run a seeded [workload](docs/SIMULATOR.md) in disposable local Docker containers         |
 | `pnpm check`            | Run format, lint, type, unit and build checks                                            |
 
 ### Dispatch
@@ -153,21 +156,21 @@ To exercise the whole flow in isolation, run `docker build -t tomato-live-api:sm
 
 ## Completion matrix
 
-| Area                                                                   | Status                                                                     |
-| ---------------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| Workspace, API probes, OpenAPI, PostGIS, migrations, containers and CI | Phase 0                                                                    |
-| M1 authentication, role/ownership guards and identity route validation | Phase 1. Phase 2 applies these controls to orders.                         |
-| Evaluation actor provisioning                                          | Phase 1                                                                    |
-| M2 order state and idempotency                                         | Phase 5B. Authorized through delivery and cancellation.                    |
-| M3 geospatial rider availability                                       | Phase 4. GPS ingestion, freshness and indexed candidate search.            |
-| M4 durable dispatch and offers                                         | Phase 5B. Reservations, rotation, acceptance and release.                  |
-| M5 authenticated SSE tracking and ETA                                  | Phase 6B. [Live ETA with heuristic bounds](docs/ETA.md).                   |
-| M6 signed payment webhooks                                             | Phase 3. Signed settlement, replay rejection and refund review.            |
-| M7 grounded AI support                                                 | Implemented and [verified with Groq](docs/SUPPORT.md#hosted-verification). |
-| G1 dispatch race tests and G2 simulator                                | G1 tested through delivery and slot reuse. G2 remains planned.             |
-| B1 compatible route batching                                           | Phase 8B locally. [Rider guidance and customer ETA](docs/BATCHING.md).     |
-| B3 endpoint-specific rate limiting                                     | Phase 10 locally. [Shared limits](docs/RATE_LIMITING.md), off by default.  |
-| Other bonuses, operations dashboard and actor workflows                | Planned                                                                    |
+| Area                                                                   | Status                                                                                     |
+| ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| Workspace, API probes, OpenAPI, PostGIS, migrations, containers and CI | Phase 0                                                                                    |
+| M1 authentication, role/ownership guards and identity route validation | Phase 1. Phase 2 applies these controls to orders.                                         |
+| Evaluation actor provisioning                                          | Phase 1                                                                                    |
+| M2 order state and idempotency                                         | Phase 5B. Authorized through delivery and cancellation.                                    |
+| M3 geospatial rider availability                                       | Phase 4. GPS ingestion, freshness and indexed candidate search.                            |
+| M4 durable dispatch and offers                                         | Phase 5B. Reservations, rotation, acceptance and release.                                  |
+| M5 authenticated SSE tracking and ETA                                  | Phase 6B. [Live ETA with heuristic bounds](docs/ETA.md).                                   |
+| M6 signed payment webhooks                                             | Phase 3. Signed settlement, replay rejection and refund review.                            |
+| M7 grounded AI support                                                 | Implemented and [verified with Groq](docs/SUPPORT.md#hosted-verification).                 |
+| G1 dispatch race tests and G2 simulator                                | G1 tested through delivery and slot reuse. G2 [simulator](docs/SIMULATOR.md) in Phase 11A. |
+| B1 compatible route batching                                           | Phase 8B locally. [Rider guidance and customer ETA](docs/BATCHING.md).                     |
+| B3 endpoint-specific rate limiting                                     | Phase 10 locally. [Shared limits](docs/RATE_LIMITING.md), off by default.                  |
+| Other bonuses, operations dashboard and actor workflows                | Planned                                                                                    |
 
 ### Test logins
 

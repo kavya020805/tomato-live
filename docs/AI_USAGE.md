@@ -1,5 +1,9 @@
 # AI usage log
 
+## 25 December 2026 — Phase 11A
+
+The owner specified the scope, safety rules, profiles and required runs. Claude Code designed and implemented the simulator, its tests and documentation, and ran it against local containers. Its own tests exposed a scenario flaw in which no restaurant received both compatible and opposing orders. All actors, coordinates and payments are synthetic. Support questions used local rules and an offline fixture. No hosted model, provider credits or production access were involved.
+
 ## 25 December 2026 — Phase 10
 
 Claude Code designed and implemented the shared request limits, migration, tests, Docker workloads and documentation. Verification used synthetic actors, signed test payments and disposable local containers. It also found and corrected a misplaced grant in the release script. Limits use fixed arithmetic in PostgreSQL and no model. No external inference, provider credits or production access were involved.
