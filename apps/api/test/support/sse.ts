@@ -6,6 +6,37 @@ export interface SseFrame {
 
 export const trackingPath = (id: string) => `/api/orders/${id}/track`;
 
+/** Feed decoded text in any chunking. Returns the frames it completed. */
+export function frameParser(limit = 256 * 1024) {
+  let buffered = '';
+  return (chunk: string): SseFrame[] => {
+    buffered += chunk;
+    const frames: SseFrame[] = [];
+    for (;;) {
+      const split = buffered.indexOf('\n\n');
+      if (split === -1) break;
+      const lines = buffered.slice(0, split).split('\n');
+      buffered = buffered.slice(split + 2);
+      if (lines[0] === ': heartbeat') {
+        frames.push({ event: 'heartbeat', data: {} });
+        continue;
+      }
+      const field = (name: string) =>
+        lines
+          .find((line) => line.startsWith(name + ': '))
+          ?.slice(name.length + 2);
+      const event = field('event'),
+        data = field('data'),
+        id = field('id');
+      if (event && data)
+        frames.push({ event, ...(id ? { id } : {}), data: JSON.parse(data) });
+    }
+    if (buffered.length > limit)
+      throw new Error('Tracking frame buffer exceeded');
+    return frames;
+  };
+}
+
 export async function openTracking(
   base: string,
   id: string,
@@ -30,7 +61,8 @@ export async function openTracking(
     throw new Error(`Expected tracking stream, got HTTP ${response.status}`);
   }
   const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
-  let buffered = '';
+  const parse = frameParser();
+  const ready: SseFrame[] = [];
   async function next(timeoutMs = 8_000): Promise<SseFrame | null> {
     const timeout = setTimeout(
       () => abort.abort(new Error('Tracking frame deadline elapsed')),
@@ -38,25 +70,11 @@ export async function openTracking(
     );
     try {
       for (;;) {
-        const split = buffered.indexOf('\n\n');
-        if (split === -1) {
-          const chunk = await reader.read();
-          if (chunk.done) return null;
-          buffered += chunk.value;
-          if (buffered.length > 256 * 1024)
-            throw new Error('Tracking frame buffer exceeded');
-          continue;
-        }
-        const lines = buffered.slice(0, split).split('\n');
-        buffered = buffered.slice(split + 2);
-        if (lines[0] === ': heartbeat') return { event: 'heartbeat', data: {} };
-        const event = lines
-          .find((line) => line.startsWith('event: '))
-          ?.slice(7);
-        const data = lines.find((line) => line.startsWith('data: '))?.slice(6);
-        const id = lines.find((line) => line.startsWith('id: '))?.slice(4);
-        if (event && data)
-          return { event, ...(id ? { id } : {}), data: JSON.parse(data) };
+        const frame = ready.shift();
+        if (frame) return frame;
+        const chunk = await reader.read();
+        if (chunk.done) return null;
+        ready.push(...parse(chunk.value));
       }
     } finally {
       clearTimeout(timeout);
