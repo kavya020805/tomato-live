@@ -14,6 +14,7 @@
     "db:migrate": "node --env-file-if-exists=.env apps/api/src/db/migrate.ts",
     "support:live": "node apps/api/scripts/support-live.ts",
     "payment:smoke": "node apps/api/scripts/payment-smoke.ts",
+    "simulator": "node apps/api/scripts/simulator/main.ts",
     "limits:smoke": "node apps/api/scripts/rate-limit-bench.ts smoke on",
     "limits:bench": "node apps/api/scripts/rate-limit-bench.ts",
     "surge:smoke": "node apps/api/scripts/surge-bench.ts smoke 9 on",
