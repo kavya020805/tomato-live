@@ -41,28 +41,61 @@ export const timelineLimit = 20_000;
 // lifecycle events that a replay depends on.
 const movementLimit = 12_000;
 
+type Entry = { at: number; line: string; sample?: number };
+
 export class Timeline {
-  private readonly lines: string[] = [];
+  private entries: Entry[] = [];
+  private readonly samples = new Map<string, number>();
   private movements = 0;
+  private stride = 1;
   dropped = 0;
   add(at: number, type: EventType, source: Source, fields: Fields = {}) {
-    if (
-      this.lines.length >= timelineLimit ||
-      (type === 'rider_moved' && this.movements >= movementLimit)
-    ) {
+    const entry: Entry = {
+      at: Math.round(at),
+      line: JSON.stringify({ t_ms: Math.round(at), type, source, ...fields }),
+    };
+    if (type === 'rider_moved') {
+      const rider = fields.rider ?? '';
+      entry.sample = this.samples.get(rider) ?? 0;
+      this.samples.set(rider, entry.sample + 1);
+      if (entry.sample % this.stride) {
+        this.dropped++;
+        return;
+      }
+      if (this.movements >= movementLimit) this.thin();
+      // The stride may have doubled, or thinning may have freed nothing.
+      if (entry.sample % this.stride || this.movements >= movementLimit) {
+        this.dropped++;
+        return;
+      }
+    }
+    if (this.entries.length >= timelineLimit) {
       this.dropped++;
       return;
     }
-    if (type === 'rider_moved') this.movements++;
-    this.lines.push(
-      JSON.stringify({ t_ms: Math.round(at), type, source, ...fields }),
+    if (entry.sample !== undefined) this.movements++;
+    this.entries.push(entry);
+  }
+  /** Halves every rider's sampling rate, so a long run stays covered to the end. */
+  private thin() {
+    this.stride *= 2;
+    const before = this.entries.length;
+    this.entries = this.entries.filter(
+      ({ sample }) => sample === undefined || sample % this.stride === 0,
     );
+    const removed = before - this.entries.length;
+    this.movements -= removed;
+    this.dropped += removed;
   }
   get size() {
-    return this.lines.length;
+    return this.entries.length;
   }
+  /** Responses finish out of order. The file is in time order. */
   text() {
-    return this.lines.length ? this.lines.join('\n') + '\n' : '';
+    return this.entries
+      .toSorted((a, b) => a.at - b.at)
+      .map(({ line }) => `${line}\n`)
+      .join('');
   }
 }
 

@@ -666,13 +666,39 @@ describe('verdict and reports', () => {
     timeline.add(1.6, 'order_delivered', 'api', { order: 'O001' });
     const lines = timeline.text().trimEnd().split('\n');
     expect(lines.length).toBeLessThan(timelineLimit);
+    expect(lines.length).toBe(timeline.size);
     expect(lines.length + timeline.dropped).toBe(timelineLimit + 1);
-    expect(JSON.parse(lines.at(-1)!)).toEqual({
+    // Late responses are written in time order.
+    const delivered = lines.map((line) => JSON.parse(line) as { t_ms: number });
+    expect(delivered.find((event) => 'order' in event)).toEqual({
       t_ms: 2,
       type: 'order_delivered',
       source: 'api',
       order: 'O001',
     });
+    const times = delivered.map((event) => event.t_ms);
+    expect(times).toEqual(times.toSorted((a, b) => a - b));
+  });
+
+  it('thins movement evenly so every rider is covered until the end', () => {
+    const timeline = new Timeline();
+    const riders = 100;
+    const rounds = 400;
+    for (let round = 0; round < rounds; round++)
+      for (let rider = 0; rider < riders; rider++)
+        timeline.add(round * 5_000 + rider, 'rider_moved', 'api', {
+          rider: `R${rider}`,
+        });
+    const events = timeline
+      .text()
+      .trimEnd()
+      .split('\n')
+      .map((line) => JSON.parse(line) as { t_ms: number; rider: string });
+    expect(events.length).toBeLessThanOrEqual(12_000);
+    expect(events.length + timeline.dropped).toBe(riders * rounds);
+    const last = new Map(events.map(({ rider, t_ms }) => [rider, t_ms]));
+    expect(last.size).toBe(riders);
+    expect(Math.min(...last.values())).toBeGreaterThan((rounds - 5) * 5_000);
   });
 
   it('writes an interrupted report without replacing an existing one', () => {
