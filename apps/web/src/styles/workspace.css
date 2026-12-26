@@ -1,0 +1,321 @@
+.workspace {
+  display: grid;
+  grid-template:
+    'top top' 48px
+    'main side' minmax(0, 1fr)
+    / minmax(0, 1fr) clamp(320px, 25vw, 380px);
+  height: 100dvh;
+}
+
+.stage-area {
+  grid-area: main;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  min-width: 0;
+}
+
+/* Top bar */
+
+.topbar {
+  grid-area: top;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 0 12px 0 16px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  border-radius: var(--radius-s);
+  font-size: 15px;
+  font-weight: 650;
+  letter-spacing: -0.015em;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.recorded {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding-left: 16px;
+  border-left: 1px solid var(--line-strong);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+/* Two tape reels: this is a recording, so there is no live dot. */
+.recorded-mark {
+  width: 15px;
+  height: 8px;
+  border-bottom: 1.5px solid var(--text-2);
+  background:
+    radial-gradient(
+      circle at 4px 4px,
+      transparent 2px,
+      var(--text-2) 2.4px 3.6px,
+      transparent 4px
+    ),
+    radial-gradient(
+      circle at 11px 4px,
+      transparent 2px,
+      var(--text-2) 2.4px 3.6px,
+      transparent 4px
+    );
+}
+
+.scenario {
+  overflow: hidden;
+  color: var(--text-3);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.topbar nav {
+  display: flex;
+  gap: 4px;
+  margin-left: auto;
+}
+
+.topbar-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 32px;
+  padding: 0 8px;
+  border-radius: var(--radius);
+  color: var(--text-2);
+  text-decoration: none;
+  white-space: nowrap;
+  transition: color var(--quick);
+}
+
+.topbar-link:hover {
+  color: var(--text);
+}
+
+/* Metrics: one line of figures, not a row of cards */
+
+.metrics {
+  position: relative;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+}
+
+.metrics dl {
+  display: flex;
+}
+
+.metric {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 9px 0 10px 16px;
+}
+
+.metric:not(:last-child) {
+  border-right: 1px solid var(--line);
+}
+
+.metric-pressure {
+  flex-grow: 1.7;
+}
+
+.metric dt {
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.metric dd {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.metric-value {
+  font-size: 22px;
+  font-weight: 550;
+  font-variant-numeric: tabular-nums;
+  line-height: 28px;
+  letter-spacing: -0.025em;
+}
+
+.metric-detail {
+  overflow: hidden;
+  color: var(--text-3);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+}
+
+.pressure {
+  --level: var(--text-2);
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 18px;
+}
+
+.pressure[data-level='HIGH'] {
+  --level: var(--pickup);
+}
+
+.pressure[data-level='CRITICAL'] {
+  --level: var(--tomato);
+}
+
+.pressure-bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+}
+
+.pressure-bars i {
+  width: 4px;
+  height: 6px;
+  border-radius: 1px;
+  background: var(--line-strong);
+  transition: background var(--settle);
+}
+
+.pressure-bars i:nth-child(2) {
+  height: 10px;
+}
+.pressure-bars i:nth-child(3) {
+  height: 14px;
+}
+.pressure-bars i[data-on='true'] {
+  background: var(--level);
+}
+
+.metrics-more {
+  display: none;
+}
+
+@media (max-width: 1279px) {
+  .scenario {
+    display: none;
+  }
+}
+
+@media (max-width: 1100px) {
+  .metric {
+    padding-left: 10px;
+  }
+
+  .metric-pressure {
+    flex-grow: 1;
+  }
+
+  .metric-pressure .metric-detail,
+  .metric:nth-child(3) .metric-detail {
+    display: none;
+  }
+}
+
+/* Below this width the inspector becomes a sheet over the map. */
+@media (max-width: 899px) {
+  .workspace {
+    --dock: 124px;
+    --handle: 48px;
+    grid-template:
+      'top' 52px
+      'main' minmax(0, 1fr)
+      / minmax(0, 1fr);
+  }
+
+  .stage-area {
+    padding-bottom: calc(
+      var(--dock) + var(--handle) + env(safe-area-inset-bottom)
+    );
+  }
+
+  .topbar {
+    gap: 10px;
+    padding: 0 8px 0 12px;
+  }
+
+  .topbar .button {
+    margin-left: 0;
+  }
+}
+
+@media (max-width: 640px) {
+  .topbar nav {
+    display: none;
+  }
+
+  .topbar .button {
+    margin-left: auto;
+  }
+
+  .brand span {
+    display: none;
+  }
+
+  .recorded {
+    padding-left: 10px;
+  }
+
+  .metrics dl {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    padding-right: 44px;
+  }
+
+  .metric {
+    padding: 6px 0 6px 12px;
+  }
+
+  .metric:nth-child(3n) {
+    border-right: 0;
+  }
+
+  .metric:nth-child(n + 4) {
+    display: none;
+    border-top: 1px solid var(--line);
+  }
+
+  .metrics[data-expanded='true'] .metric:nth-child(n + 4) {
+    display: block;
+  }
+
+  .metric-value {
+    font-size: 19px;
+    line-height: 24px;
+  }
+
+  .metric:nth-child(3) .metric-detail {
+    display: inline;
+  }
+
+  .pressure {
+    font-size: 15px;
+  }
+
+  .metrics-more {
+    position: absolute;
+    top: 0;
+    right: 0;
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 52px;
+    color: var(--text-2);
+  }
+
+  .metrics-more svg {
+    transition: rotate var(--settle);
+  }
+
+  .metrics-more[aria-expanded='true'] svg {
+    rotate: 180deg;
+  }
+}

@@ -1,0 +1,30 @@
+:root {
+  color-scheme: dark;
+
+  /* Surfaces, from the page up. */
+  --canvas: #0b0d11;
+  --panel: #101318;
+  --raised: #171b22;
+  --hover: #1e232c;
+  --line: #20252e;
+  --line-strong: #333b48;
+
+  --text: #f3f5f8;
+  --text-2: #a6afbd;
+  --text-3: #828d9e;
+
+  /* One meaning each, on the map and in the panels. */
+  --tomato: #ff4d40; /* riders at work, and the brand */
+  --pickup: #f4b860; /* restaurants and waiting */
+  --delivery: #6fa8ff; /* customers and the way to them */
+  --success: #3ecb99; /* delivered */
+
+  --font: 'Geist Variable', system-ui, sans-serif;
+  --mono: 'Geist Mono Variable', ui-monospace, monospace;
+
+  --radius-s: 4px;
+  --radius: 6px;
+  --shadow: 0 8px 24px rgb(0 0 0 / 45%);
+  --quick: 140ms cubic-bezier(0.2, 0, 0, 1);
+  --settle: 240ms cubic-bezier(0.2, 0, 0, 1);
+}

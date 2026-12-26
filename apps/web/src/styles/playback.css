@@ -1,0 +1,330 @@
+.dock {
+  /* The playhead layer slides past the edge. */
+  overflow-x: clip;
+  border-top: 1px solid var(--line);
+  background: var(--panel);
+  padding: 10px 16px 9px;
+}
+
+.dock-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.play {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: var(--text);
+  color: var(--canvas);
+  transition: background var(--quick);
+}
+
+@media (hover: hover) {
+  .play:hover {
+    background: #d5dbe4;
+  }
+}
+
+.elapsed {
+  margin: 0 12px 0 4px;
+  color: var(--text-3);
+  white-space: nowrap;
+}
+
+.elapsed b {
+  display: inline-block;
+  min-width: 5ch;
+  color: var(--text);
+  font-size: 17px;
+  font-weight: 500;
+  text-align: right;
+}
+
+.speeds {
+  display: flex;
+  align-items: center;
+  margin: 0 0 0 auto;
+  padding: 0;
+  border: 0;
+}
+
+.speeds-name {
+  margin-right: 8px;
+  color: var(--text-3);
+}
+
+.speeds label {
+  cursor: pointer;
+}
+
+.speeds label > span {
+  display: grid;
+  place-items: center;
+  min-width: 36px;
+  height: 28px;
+  padding: 0 6px;
+  border-radius: var(--radius-s);
+  color: var(--text-2);
+  transition:
+    background var(--quick),
+    color var(--quick);
+}
+
+.speeds label:hover > span {
+  color: var(--text);
+}
+
+.speeds input:checked + span {
+  background: #2c3440;
+  color: var(--text);
+}
+
+.speeds input:focus-visible + span {
+  outline: 2px solid var(--text);
+  outline-offset: 1px;
+}
+
+/* Scrubber */
+
+.scrubber {
+  margin-top: 8px;
+}
+
+.scrubber-track {
+  position: relative;
+  height: 48px;
+  border-radius: 3px;
+}
+
+.load {
+  position: absolute;
+  inset: 3px 0 5px;
+}
+
+.load svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.load-rest .load-active {
+  fill: #20262f;
+}
+.load-rest .load-waiting {
+  fill: #5b4a30;
+}
+.load-played .load-active {
+  fill: #465265;
+}
+.load-played .load-waiting {
+  fill: var(--pickup);
+}
+
+.load-window,
+.load-played {
+  overflow: hidden;
+}
+
+.load-played,
+.load-played > div {
+  height: 100%;
+}
+
+.load-played,
+.load-played > div,
+.playhead {
+  will-change: transform;
+}
+
+.scrubber-marks {
+  position: absolute;
+  inset: 0;
+}
+
+.scrubber-marks i {
+  position: absolute;
+  width: 1.5px;
+}
+
+.mark-batch {
+  top: 0;
+  height: 7px;
+  margin-left: -0.75px;
+  background: var(--tomato);
+}
+
+.mark-delivery {
+  bottom: 0;
+  height: 4px;
+  margin-left: -0.75px;
+  background: var(--success);
+}
+
+/* As wide as the track, so its transform is a share of the track. */
+.playhead {
+  position: absolute;
+  inset: -1px 0;
+  pointer-events: none;
+}
+
+.playhead::before,
+.playhead::after {
+  content: '';
+  position: absolute;
+  background: var(--text);
+}
+
+.playhead::after {
+  inset: 0 auto 0 -1px;
+  width: 2px;
+}
+
+.playhead::before {
+  top: -3px;
+  left: -5px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  transition: scale var(--quick);
+}
+
+.scrubber-track:hover .playhead::before {
+  scale: 1.25;
+}
+
+.scrubber-time {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  z-index: 5;
+  padding: 3px 7px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-s);
+  background: var(--raised);
+  font-size: 12px;
+  pointer-events: none;
+  translate: -50%;
+}
+
+/* The native control is invisible but does all the work. */
+.scrubber input {
+  position: absolute;
+  inset: -4px -8px;
+  width: calc(100% + 16px);
+  height: calc(100% + 8px);
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+  touch-action: none;
+}
+
+.scrubber input::-webkit-slider-thumb {
+  width: 16px;
+  height: 48px;
+}
+
+.scrubber-track:has(input:focus-visible) {
+  outline: 2px solid var(--text);
+  outline-offset: 3px;
+}
+
+.scrubber-key {
+  display: flex;
+  gap: 16px;
+  margin-top: 5px;
+  color: var(--text-3);
+  font-size: 11.5px;
+  line-height: 16px;
+}
+
+.scrubber-key li::before {
+  content: '';
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 6px;
+  border-radius: 2px;
+  background: #465265;
+}
+
+.scrubber-key [data-mark='waiting']::before {
+  background: var(--pickup);
+}
+
+.scrubber-key [data-mark='batch']::before,
+.scrubber-key [data-mark='delivery']::before {
+  width: 2px;
+  border-radius: 0;
+  background: var(--tomato);
+}
+
+.scrubber-key [data-mark='delivery']::before {
+  background: var(--success);
+}
+
+@media (max-width: 1100px) {
+  .speeds-name {
+    display: none;
+  }
+}
+
+@media (max-width: 899px) {
+  .dock {
+    position: fixed;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 12;
+    height: calc(var(--dock) + env(safe-area-inset-bottom));
+    padding: 8px 16px env(safe-area-inset-bottom);
+  }
+
+  .scrubber-key {
+    display: none;
+  }
+
+  .scrubber {
+    margin-top: 10px;
+  }
+
+  .play {
+    width: 44px;
+    height: 44px;
+  }
+}
+
+@media (max-width: 640px) {
+  .dock {
+    padding-inline: 12px;
+  }
+
+  .dock-controls {
+    gap: 4px;
+  }
+
+  .elapsed {
+    margin: 0 auto 0 4px;
+  }
+
+  .elapsed span:last-child {
+    display: none;
+  }
+
+  .dock-jump {
+    display: none;
+  }
+
+  .speeds label > span {
+    min-width: 34px;
+    height: 44px;
+    padding: 0 2px;
+  }
+
+  /* Four steps are enough for a thumb. */
+  .speeds label:nth-of-type(-n + 2) {
+    display: none;
+  }
+}

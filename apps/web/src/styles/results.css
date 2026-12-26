@@ -1,0 +1,153 @@
+.results {
+  width: min(560px, calc(100vw - 24px));
+  max-height: min(840px, calc(100dvh - 32px));
+  margin: auto;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--text);
+}
+
+.results[open] {
+  display: flex;
+}
+
+.results::backdrop {
+  background: rgb(5 7 10 / 68%);
+}
+
+.results-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 18px 22px 22px;
+  scrollbar-color: var(--line-strong) transparent;
+}
+
+.results header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.results h2 {
+  font-size: 19px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+}
+
+.results h3 {
+  margin: 22px 0 4px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.results-intro {
+  margin-bottom: 14px;
+  color: var(--text-2);
+}
+
+.outcome {
+  display: grid;
+  grid-template-columns: 1.3fr 1fr 1.2fr 1.2fr;
+  border-block: 1px solid var(--line);
+}
+
+.outcome .result {
+  padding: 12px 0 12px 14px;
+}
+
+.outcome .result:first-child {
+  padding-left: 0;
+}
+
+.outcome .result + .result {
+  border-left: 1px solid var(--line);
+}
+
+.outcome dt {
+  color: var(--text-2);
+  font-size: 12px;
+}
+
+.outcome dd {
+  font-size: 22px;
+  font-weight: 550;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.025em;
+}
+
+.results-note,
+.result-note {
+  color: var(--text-3);
+  font-size: 12px;
+  text-wrap: pretty;
+}
+
+.results-note {
+  margin-top: 10px;
+}
+
+.timings .result {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 20px;
+  padding: 8px 0;
+}
+
+.timings .result + .result {
+  border-top: 1px solid var(--line);
+}
+
+.timings dt {
+  color: var(--text-2);
+}
+
+.timings dd:not(.result-note) {
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.result-note {
+  flex-basis: 100%;
+}
+
+.command {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+  padding: 6px 6px 6px 12px;
+  border-radius: var(--radius);
+  background: var(--canvas);
+}
+
+.command code {
+  flex: 1;
+  overflow-x: auto;
+  color: var(--text-2);
+  font: 12px var(--mono);
+  scrollbar-width: none;
+  white-space: nowrap;
+}
+
+@media (max-width: 480px) {
+  .results-body {
+    padding: 14px 16px 18px;
+  }
+
+  .outcome {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .outcome .result:nth-child(3) {
+    padding-left: 0;
+    border-left: 0;
+  }
+
+  .outcome .result:nth-child(n + 3) {
+    border-top: 1px solid var(--line);
+  }
+}
