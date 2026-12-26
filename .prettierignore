@@ -4,3 +4,4 @@ dist/
 coverage/
 .tools/
 docs/replay/
+apps/web/src/map/basemap.json
