@@ -11,6 +11,13 @@
     "dev": "node --env-file-if-exists=.env --watch apps/api/src/server.ts",
     "build": "tsc -p apps/api/tsconfig.build.json",
     "start": "node --env-file-if-exists=.env apps/api/dist/server.js",
+    "web:dev": "corepack pnpm --filter @tomato-live/web dev",
+    "web:build": "corepack pnpm --filter @tomato-live/web build",
+    "web:preview": "corepack pnpm --filter @tomato-live/web preview",
+    "web:typecheck": "corepack pnpm --filter @tomato-live/web typecheck",
+    "web:test": "vitest run --project web",
+    "web:e2e": "corepack pnpm --filter @tomato-live/web test:e2e",
+    "web:check": "corepack pnpm web:typecheck && corepack pnpm web:test && corepack pnpm web:build",
     "db:migrate": "node --env-file-if-exists=.env apps/api/src/db/migrate.ts",
     "support:live": "node apps/api/scripts/support-live.ts",
     "payment:smoke": "node apps/api/scripts/payment-smoke.ts",
@@ -35,12 +42,13 @@
     "typecheck": "tsc -p apps/api/tsconfig.json",
     "test": "vitest run --project unit",
     "test:integration": "vitest run --project integration --maxWorkers=2",
-    "check": "corepack pnpm format:check && corepack pnpm lint && corepack pnpm typecheck && corepack pnpm test && corepack pnpm build"
+    "check": "corepack pnpm format:check && corepack pnpm lint && corepack pnpm typecheck && corepack pnpm test && corepack pnpm build && corepack pnpm web:check"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
     "@types/node": "24.19.5",
     "eslint": "10.17.0",
+    "eslint-plugin-react-hooks": "7.1.1",
     "prettier": "3.10.3",
     "typescript": "5.9.3",
     "typescript-eslint": "8.76.0",

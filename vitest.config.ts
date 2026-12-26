@@ -11,6 +11,12 @@ export default defineConfig({
       },
       {
         test: {
+          name: 'web',
+          include: ['apps/web/test/**/*.test.ts'],
+        },
+      },
+      {
+        test: {
           name: 'integration',
           include: ['apps/api/test/integration/**/*.test.ts'],
           hookTimeout: 180_000,
