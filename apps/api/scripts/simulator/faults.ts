@@ -8,6 +8,8 @@ import type { Hooks, World } from './world.ts';
 const offerSeconds = 30;
 const freshSeconds = 60;
 const refusals = 3;
+/** Dispatch lets a rider return this long after a missed deadline. */
+const cooldownSeconds = 30;
 
 export interface Check {
   name: string;
@@ -18,6 +20,46 @@ interface Tolerated {
   transient: number;
   transport: number;
   disconnects: number;
+}
+
+/** One offer for an order, in creation order. */
+export interface OfferRow {
+  rider: string;
+  state: string;
+  /** Seconds between the offer and the release of its slot. */
+  held: number | null;
+  /** Seconds between the first offer's deadline and this offer. */
+  since_deadline: number;
+  accepted: boolean;
+  /** Riders not yet tried that could have taken this offer. */
+  untried_eligible: number;
+}
+
+/**
+ * An untried eligible rider always comes first. A rider that missed the
+ * deadline may return after the cooldown when nobody else can take the order.
+ */
+export function judgeReoffer(offers: OfferRow[], delivered: boolean) {
+  const [first, next] = offers;
+  const expired =
+    first?.state === 'EXPIRED' && (first.held ?? 0) >= offerSeconds;
+  const reached =
+    next === undefined
+      ? 'nobody'
+      : next.rider !== first?.rider
+        ? 'another rider'
+        : next.since_deadline >= cooldownSeconds && next.untried_eligible === 0
+          ? 'same rider, the only one eligible'
+          : 'same rider too early';
+  return {
+    reached,
+    passed:
+      expired &&
+      delivered &&
+      offers.filter((offer) => offer.accepted).length === 1 &&
+      reached !== 'nobody' &&
+      reached !== 'same rider too early',
+  };
 }
 
 const requestFailures = (world: World, kind: string) =>
@@ -181,32 +223,35 @@ export class Faults implements Hooks {
 
     const expiry = [];
     for (const [alias] of this.refused) {
-      const { rows } = await sql<{
-        rider_id: string;
-        state: string;
-        held: number | null;
-        accepted: boolean;
-        status: string;
-      }>`SELECT d.rider_id,d.state,o.status,d.accepted_at IS NOT NULL AS accepted,
-          extract(epoch FROM d.resolved_at-d.created_at)::float8 AS held
+      // The only rider without fresh GPS is the one this scenario silences.
+      const { rows } = await sql<OfferRow & { status: string }>`
+        SELECT d.rider_id AS rider,d.state,o.status,d.accepted_at IS NOT NULL AS accepted,
+          extract(epoch FROM d.resolved_at-d.created_at)::float8 AS held,
+          extract(epoch FROM d.created_at-min(d.expires_at) OVER ())::float8 AS since_deadline,
+          (SELECT count(*)::int FROM rider_profiles p
+            WHERE NOT EXISTS(SELECT 1 FROM dispatch_offers t
+                WHERE t.order_id=d.order_id AND t.rider_id=p.actor_id AND t.created_at<=d.created_at)
+              AND NOT coalesce(p.actor_id=${this.silence?.rider.actor.id ?? null}::uuid
+                AND d.created_at>=${this.silence?.lastReceivedAt ?? null}::timestamptz+interval '60 seconds'
+                AND d.created_at<${this.silence?.resumedAt ?? null}::timestamptz,false)
+              AND (SELECT count(*) FROM dispatch_offers s WHERE s.rider_id=p.actor_id
+                AND s.created_at<d.created_at
+                AND (s.resolved_at IS NULL OR s.resolved_at>d.created_at))<p.capacity
+          ) AS untried_eligible
         FROM dispatch_offers d JOIN orders o ON o.id=d.order_id
         WHERE d.order_id=${ids.get(alias)} ORDER BY d.created_at`.execute(db);
-      const [first] = rows;
-      const winner = rows.find((row) => row.accepted);
       expiry.push({
         order: alias,
-        held_seconds: Number((first?.held ?? 0).toFixed(2)),
+        held_seconds: Number((rows[0]?.held ?? 0).toFixed(2)),
         offers: rows.length,
-        passed:
-          first?.state === 'EXPIRED' &&
-          (first.held ?? 0) >= offerSeconds &&
-          winner !== undefined &&
-          winner.rider_id !== first.rider_id &&
-          winner.status === 'DELIVERED',
+        seconds_after_deadline: Number(
+          (rows[1]?.since_deadline ?? 0).toFixed(1),
+        ),
+        ...judgeReoffer(rows, rows[0]?.status === 'DELIVERED'),
       });
     }
     checks.push({
-      name: 'ignored offers expire, release their slot and reach another rider',
+      name: 'ignored offers expire, release their slot and are offered again fairly',
       passed: expiry.length === refusals && expiry.every((e) => e.passed),
       evidence: { orders: expiry },
     });

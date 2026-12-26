@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Clock } from '../../scripts/simulator/clock.ts';
 import { matchSlow } from '../../scripts/simulator/diagnostics.ts';
+import { judgeReoffer, type OfferRow } from '../../scripts/simulator/faults.ts';
 import {
   fullPeriods,
   overlap,
@@ -33,6 +34,43 @@ describe('open-loop demand', () => {
     launched.forEach((at, i) => expect(at).toBeGreaterThanOrEqual(i * 20 - 1));
     await admission;
     stop.abort();
+  });
+});
+
+describe('ignored offers', () => {
+  const first: OfferRow = {
+    rider: 'a',
+    state: 'EXPIRED',
+    held: 30.2,
+    since_deadline: -30,
+    accepted: false,
+    untried_eligible: 3,
+  };
+  const second = (change: Partial<OfferRow>): OfferRow => ({
+    rider: 'b',
+    state: 'COMPLETED',
+    held: 90,
+    since_deadline: 1,
+    accepted: true,
+    untried_eligible: 0,
+    ...change,
+  });
+  const verdict = (next?: OfferRow, start = first, delivered = true) =>
+    judgeReoffer(next ? [start, next] : [start], delivered).passed;
+
+  it('accepts another rider, or the same one when nobody else can go', () => {
+    expect(verdict(second({}))).toBe(true);
+    const back = { rider: 'a', since_deadline: 106 };
+    expect(verdict(second(back))).toBe(true);
+    expect(verdict(second({ ...back, untried_eligible: 1 }))).toBe(false);
+    expect(verdict(second({ ...back, since_deadline: 29 }))).toBe(false);
+  });
+
+  it('rejects early release, a lost order and an undelivered order', () => {
+    expect(verdict(second({}), { ...first, held: 29.9 })).toBe(false);
+    expect(verdict(second({}), { ...first, state: 'CANCELLED' })).toBe(false);
+    expect(verdict()).toBe(false);
+    expect(verdict(second({}), first, false)).toBe(false);
   });
 });
 
