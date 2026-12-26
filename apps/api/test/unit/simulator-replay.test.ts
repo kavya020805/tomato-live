@@ -1,7 +1,11 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { gzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import {
   buildReplay,
   formatReplay,
+  replaySchema,
   ReplayError,
   validateReplay,
   type Replay,
@@ -264,5 +268,27 @@ describe('replay validation', () => {
       for (const value of Object.values(detail))
         if (value.length > 1) expect(found).not.toContain(value);
     }
+  });
+});
+
+describe('checked-in demonstration replay', () => {
+  const folder = join(import.meta.dirname, '../../../../docs/replay');
+
+  it('is valid, small and comes from a complete run', () => {
+    const text = readFileSync(join(folder, 'demo.json'), 'utf8');
+    const replay = validateReplay(JSON.parse(text));
+    expect(gzipSync(text).length).toBeLessThan(1024 * 1024);
+    expect(replay.metrics.delivered).toBe(replay.orders.length);
+    expect(replay.metrics.confirmed_batches).toBeGreaterThan(0);
+    const types = new Set(replay.events.map((e) => e.type));
+    for (const type of ['route_confirmed', 'surge_snapshot', 'eta_observed'])
+      expect(types).toContain(type);
+  });
+
+  it('matches the published JSON Schema', () => {
+    const schema = readFileSync(join(folder, 'schema.json'), 'utf8');
+    expect(JSON.parse(schema)).toEqual(
+      JSON.parse(JSON.stringify(replaySchema)),
+    );
   });
 });

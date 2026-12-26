@@ -1,0 +1,597 @@
+{
+  "additionalProperties": false,
+  "$id": "tomato-live-replay-v1",
+  "title": "Tomato Live recorded simulation",
+  "type": "object",
+  "required": [
+    "schema",
+    "schema_version",
+    "kind",
+    "notice",
+    "scenario",
+    "source",
+    "clock",
+    "evidence",
+    "bounds",
+    "actors",
+    "orders",
+    "metrics",
+    "events"
+  ],
+  "properties": {
+    "schema": {
+      "const": "tomato-live-replay",
+      "type": "string"
+    },
+    "schema_version": {
+      "const": 1,
+      "type": "number"
+    },
+    "kind": {
+      "const": "recorded_simulation",
+      "type": "string"
+    },
+    "notice": {
+      "minLength": 1,
+      "type": "string"
+    },
+    "scenario": {
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "name",
+        "layout",
+        "seed",
+        "features",
+        "rider_capacity"
+      ],
+      "properties": {
+        "name": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "layout": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "seed": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "features": {
+          "additionalProperties": false,
+          "type": "object",
+          "required": [
+            "batching",
+            "surge",
+            "rateLimits"
+          ],
+          "properties": {
+            "batching": {
+              "type": "boolean"
+            },
+            "surge": {
+              "type": "boolean"
+            },
+            "rateLimits": {
+              "type": "boolean"
+            }
+          }
+        },
+        "rider_capacity": {
+          "minimum": 1,
+          "type": "integer"
+        }
+      }
+    },
+    "source": {
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "run_id",
+        "revision",
+        "recorded_at",
+        "reproduce"
+      ],
+      "properties": {
+        "run_id": {
+          "pattern": "^\\d{8}t\\d{6}-[0-9a-f]{8}$",
+          "type": "string"
+        },
+        "revision": {
+          "pattern": "^([0-9a-f]{40}|unknown)$",
+          "type": "string"
+        },
+        "recorded_at": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "reproduce": {
+          "minLength": 1,
+          "type": "string"
+        }
+      }
+    },
+    "clock": {
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "unit",
+        "origin",
+        "measured_with",
+        "duration_ms",
+        "travel_time_scale",
+        "gps_interval_ms",
+        "movement_stride"
+      ],
+      "properties": {
+        "unit": {
+          "const": "ms",
+          "type": "string"
+        },
+        "origin": {
+          "const": "one_second_before_first_order",
+          "type": "string"
+        },
+        "measured_with": {
+          "const": "client_monotonic",
+          "type": "string"
+        },
+        "duration_ms": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "travel_time_scale": {
+          "minimum": 1,
+          "type": "number"
+        },
+        "gps_interval_ms": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "movement_stride": {
+          "minimum": 1,
+          "type": "integer"
+        }
+      }
+    },
+    "evidence": {
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "observed",
+        "simulated",
+        "positions"
+      ],
+      "properties": {
+        "observed": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "simulated": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "positions": {
+          "minLength": 1,
+          "type": "string"
+        }
+      }
+    },
+    "bounds": {
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "south_west",
+        "north_east"
+      ],
+      "properties": {
+        "south_west": {
+          "additionalProperties": false,
+          "type": "object",
+          "required": [
+            "lat",
+            "lng"
+          ],
+          "properties": {
+            "lat": {
+              "minimum": -90,
+              "maximum": 90,
+              "type": "number"
+            },
+            "lng": {
+              "minimum": -180,
+              "maximum": 180,
+              "type": "number"
+            }
+          }
+        },
+        "north_east": {
+          "additionalProperties": false,
+          "type": "object",
+          "required": [
+            "lat",
+            "lng"
+          ],
+          "properties": {
+            "lat": {
+              "minimum": -90,
+              "maximum": 90,
+              "type": "number"
+            },
+            "lng": {
+              "minimum": -180,
+              "maximum": 180,
+              "type": "number"
+            }
+          }
+        }
+      }
+    },
+    "actors": {
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "restaurants",
+        "riders",
+        "customers"
+      ],
+      "properties": {
+        "restaurants": {
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "alias",
+              "point"
+            ],
+            "properties": {
+              "alias": {
+                "pattern": "^S[0-9]{3,4}$",
+                "type": "string"
+              },
+              "point": {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "lat",
+                  "lng"
+                ],
+                "properties": {
+                  "lat": {
+                    "minimum": -90,
+                    "maximum": 90,
+                    "type": "number"
+                  },
+                  "lng": {
+                    "minimum": -180,
+                    "maximum": 180,
+                    "type": "number"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "riders": {
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "alias",
+              "start"
+            ],
+            "properties": {
+              "alias": {
+                "pattern": "^R[0-9]{3,4}$",
+                "type": "string"
+              },
+              "start": {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "lat",
+                  "lng"
+                ],
+                "properties": {
+                  "lat": {
+                    "minimum": -90,
+                    "maximum": 90,
+                    "type": "number"
+                  },
+                  "lng": {
+                    "minimum": -180,
+                    "maximum": 180,
+                    "type": "number"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "customers": {
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "alias"
+            ],
+            "properties": {
+              "alias": {
+                "pattern": "^C[0-9]{3,4}$",
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    },
+    "orders": {
+      "minItems": 1,
+      "type": "array",
+      "items": {
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "alias",
+          "customer",
+          "restaurant",
+          "destination",
+          "outcome"
+        ],
+        "properties": {
+          "alias": {
+            "pattern": "^O[0-9]{3,4}$",
+            "type": "string"
+          },
+          "customer": {
+            "pattern": "^C[0-9]{3,4}$",
+            "type": "string"
+          },
+          "restaurant": {
+            "pattern": "^S[0-9]{3,4}$",
+            "type": "string"
+          },
+          "destination": {
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "lat",
+              "lng"
+            ],
+            "properties": {
+              "lat": {
+                "minimum": -90,
+                "maximum": 90,
+                "type": "number"
+              },
+              "lng": {
+                "minimum": -180,
+                "maximum": 180,
+                "type": "number"
+              }
+            }
+          },
+          "outcome": {
+            "anyOf": [
+              {
+                "const": "DELIVERED",
+                "type": "string"
+              },
+              {
+                "const": "CANCELLED",
+                "type": "string"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "metrics": {
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "orders",
+        "delivered",
+        "cancelled",
+        "riders_moved",
+        "confirmed_batches",
+        "reordered_offers",
+        "correctness_violations",
+        "ready_to_offer_p50_ms",
+        "ready_to_offer_p95_ms",
+        "acceptance_to_pickup_p50_ms",
+        "pickup_to_delivery_p50_ms"
+      ],
+      "properties": {
+        "orders": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "delivered": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "cancelled": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "riders_moved": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "confirmed_batches": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "reordered_offers": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "correctness_violations": {
+          "const": 0,
+          "type": "number"
+        },
+        "ready_to_offer_p50_ms": {
+          "minimum": 0,
+          "type": "number"
+        },
+        "ready_to_offer_p95_ms": {
+          "minimum": 0,
+          "type": "number"
+        },
+        "acceptance_to_pickup_p50_ms": {
+          "minimum": 0,
+          "type": "number"
+        },
+        "pickup_to_delivery_p50_ms": {
+          "minimum": 0,
+          "type": "number"
+        }
+      }
+    },
+    "events": {
+      "minItems": 1,
+      "type": "array",
+      "items": {
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "t_ms",
+          "type",
+          "evidence"
+        ],
+        "properties": {
+          "t_ms": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": {
+            "anyOf": [
+              {
+                "const": "order_created",
+                "type": "string"
+              },
+              {
+                "const": "payment_confirmed",
+                "type": "string"
+              },
+              {
+                "const": "order_accepted",
+                "type": "string"
+              },
+              {
+                "const": "order_ready",
+                "type": "string"
+              },
+              {
+                "const": "offer_observed",
+                "type": "string"
+              },
+              {
+                "const": "assignment_accepted",
+                "type": "string"
+              },
+              {
+                "const": "route_confirmed",
+                "type": "string"
+              },
+              {
+                "const": "rider_moved",
+                "type": "string"
+              },
+              {
+                "const": "eta_observed",
+                "type": "string"
+              },
+              {
+                "const": "order_picked_up",
+                "type": "string"
+              },
+              {
+                "const": "order_delivered",
+                "type": "string"
+              },
+              {
+                "const": "order_cancelled",
+                "type": "string"
+              },
+              {
+                "const": "surge_snapshot",
+                "type": "string"
+              },
+              {
+                "const": "rate_limited",
+                "type": "string"
+              },
+              {
+                "const": "fault_injected",
+                "type": "string"
+              },
+              {
+                "const": "run_stopping",
+                "type": "string"
+              }
+            ]
+          },
+          "evidence": {
+            "anyOf": [
+              {
+                "const": "observed",
+                "type": "string"
+              },
+              {
+                "const": "simulated",
+                "type": "string"
+              }
+            ]
+          },
+          "order": {
+            "pattern": "^O[0-9]{3,4}$",
+            "type": "string"
+          },
+          "rider": {
+            "pattern": "^R[0-9]{3,4}$",
+            "type": "string"
+          },
+          "customer": {
+            "pattern": "^C[0-9]{3,4}$",
+            "type": "string"
+          },
+          "point": {
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "lat",
+              "lng"
+            ],
+            "properties": {
+              "lat": {
+                "minimum": -90,
+                "maximum": 90,
+                "type": "number"
+              },
+              "lng": {
+                "minimum": -180,
+                "maximum": 180,
+                "type": "number"
+              }
+            }
+          },
+          "detail": {
+            "type": "object",
+            "patternProperties": {
+              "^(.*)$": {}
+            }
+          }
+        }
+      }
+    }
+  }
+}
