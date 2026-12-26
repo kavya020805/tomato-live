@@ -127,6 +127,10 @@ Migration `0012_rate_limits` adds an unlogged table with one timestamp per polic
 
 The [simulator](docs/SIMULATOR.md) is a separate Node process in `apps/api/scripts/simulator`. It starts two APIs, one worker and PostgreSQL in a disposable Docker network, drives them over loopback HTTP and SSE, and reads the database after its actors stop. The production image excludes the scripts, so no runtime path depends on it. Business state changes only through the public contract. Direct writes are limited to restaurant positions and one admin account, after a check that the database belongs to the run. No route, migration or production setting changed.
 
+## Phase 12A web client
+
+The [web client](docs/FRONTEND.md) in `apps/web` is a static page that plays the checked-in recording. It shares the repository and the recording format with the backend but no code, process or credential. The production image and the dispatch worker do not contain it. A deterministic timeline rebuilds state at any moment, one animation loop drives the page, and MapLibre draws the city below a canvas with the recorded activity. A bundled OpenStreetMap extract replaces the online streets when they fail. It has no live mode.
+
 ## Planned system
 
 ```mermaid

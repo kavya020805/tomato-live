@@ -1,5 +1,9 @@
 # AI usage log
 
+## 26 December 2026 — Phase 12A
+
+The owner specified the product direction, visual rules, honesty requirements and limits. Claude Code designed and built the web client, its replay engine, map, tests and documentation, and reviewed screenshots of it in Chromium over several passes. Those reviews and measurements led to changes, including new marker drawing after the first version repainted the whole map for every step. All displayed activity comes from the recorded synthetic run. No hosted model, provider credits or production access were involved.
+
 ## 26 December 2026 — Phase 11B
 
 The owner specified the workloads, fault scenarios, scope and limits. Claude Code traced the long pickup wait in the recorded timeline, wrote the fairness rule, the fault scenarios, the replay format and their tests, and ran every workload against local containers. The first fault trial failed and exposed a defect in the delay review, which has its own fix and regression tests. Support changes used local rules and offline fixtures. No hosted model, provider credits or production access were involved.

@@ -1,5 +1,15 @@
 # Project progress
 
+## Phase 12A · 26 December 2026 IST
+
+- The [web client](docs/FRONTEND.md) in `apps/web` plays the checked-in recording on a map of the city: orders, riders, shared deliveries, estimates, pressure and final results. It needs no API and has no live mode. No backend source, route, migration or production setting changed. **Nothing was deployed and production was not contacted.**
+- State at any moment is rebuilt from the recording alone. Tests compare jumps in both directions with a replay from the start, and the end of the recording with its reported totals.
+- Streets come from OpenFreeMap. A bundled OpenStreetMap extract takes over if they fail. Browser tests answer for the tile server and never load it.
+- The first marker version repainted the whole city about 95 times a second. Markers now have their own canvas, and the city repaints only when the camera moves. [Measurements](docs/FRONTEND.md#performance) cover one laptop. No real phone or screen reader was tested.
+- Node 24.24.0 and pnpm 10.34.10 passed format, lint, types, both builds, **414 backend unit tests**, **41 web unit tests** and **31 browser tests** on the production build. axe found no violations in eight views. The dependency audit found no known vulnerabilities, and the backend image contains no web code.
+- The first complete integration run failed one of 269 tests: an acceptance in the 100-request race returned 500 while image builds and browsers loaded the same laptop. The test then passed three times alone, and a complete second run on the idle machine passed **269 of 269**. The 2 second pool connection limit is the likely cause. The 500 itself was not traced.
+- Redacted Gitleaks scans cover staged and outgoing work. [Hosted CI](https://github.com/kavya020805/tomato-live/actions/workflows/ci.yml) runs the new web job beside the backend job on main pushes.
+
 ## Phase 11B · 26 December 2026 IST
 
 - [Competition results](docs/COMPETITION_RESULTS.md) at `9040bae` with all features on: **G2 delivered 200 of 200** orders with 100 riders. The competition workload submitted 300 orders in 120 seconds. At exactly 120 seconds 206 were assigned and **six delivered**. The last of 300 deliveries came at **801 seconds**. A separate accelerated run with short synthetic trips delivered 300 in 105 seconds. All 28 violation counters were zero in every run.

@@ -1,5 +1,14 @@
 # Technical walkthrough
 
+## Phase 12A web client
+
+1. **How does the replay rebuild the operational state?** A pure reducer applies the recorded events in order, with the same rules as the backend. An offer does not assign a rider, and a placed order does not count as paid. The [client](FRONTEND.md#replay) validates the whole file first and shows an error instead of filling a gap.
+2. **Why is it labelled as a recorded simulation?** The orders, places and payments are synthetic and already over. Showing them as live would be false. Times count from the start of the recording, final results stay in their own dialog, and an estimate appears as the customer received it.
+3. **How does rider interpolation work?** Reports are about five seconds apart, and the marker moves on a straight line between two of them. This is only for display. After a long silence the rider waits at the last point, because an idle rider sends nothing.
+4. **How does seeking stay deterministic?** The state is a function of time alone. A jump takes the last saved state before that time and applies the remaining events, fewer than 64. A test compares jumps in both directions with a replay from the beginning.
+5. **How is a batch shown?** The recorded `route_confirmed` event gives the rider, both orders and the stop sequence. The map numbers the stops, and completed ones move to the history. Lines are direct because no road route was recorded, and no distance saving is claimed.
+6. **How does the page stay responsive with thousands of events?** Events are indexed once. One loop moves the markers and the playhead without React, which hears only about changed state, ten times a second at most. Markers have their own canvas. As map layers they made the city repaint about 95 times a second, and now it repaints only when the camera moves.
+
 ## Phase 11B competition workloads
 
 1. **Why did one pickup wait 694 seconds?** The simulated rider always chose the nearest stop. After each delivery it accepted another order with a closer kitchen and served that first. The dispatch policy in the application was not involved. The [fairness rule](SIMULATOR.md#pickup-fairness) lets a newer collection go first only while every older order stays inside an age limit.

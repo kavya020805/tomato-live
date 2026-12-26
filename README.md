@@ -24,7 +24,18 @@ corepack pnpm simulator --profile g2 --all-features --build
 
 It needs the pinned Node version, `corepack pnpm install --frozen-lockfile` and Docker with Linux containers. It needs no `.env`, database or secret. It takes about 8 minutes, prints progress, checks every order against PostgreSQL and exits nonzero on any violation.
 
-Use `--profile competition` for 300 orders over 120 seconds. The [competition results](docs/COMPETITION_RESULTS.md) list measured runs, including how many orders were delivered at 120 seconds and how long the rest took. The [simulator](docs/SIMULATOR.md) uses disposable local containers and cannot target a remote server. A [recorded replay](docs/replay/demo.json) is available for the web client.
+Use `--profile competition` for 300 orders over 120 seconds. The [competition results](docs/COMPETITION_RESULTS.md) list measured runs, including how many orders were delivered at 120 seconds and how long the rest took. The [simulator](docs/SIMULATOR.md) uses disposable local containers and cannot target a remote server. The [web client](docs/FRONTEND.md) plays a [recorded run](docs/replay/demo.json).
+
+## Watch the recorded simulation
+
+The [web client](docs/FRONTEND.md) replays a recorded run on a map of the city: orders, moving riders, shared deliveries, estimates and dispatch pressure. It needs no API, database or login.
+
+```powershell
+corepack pnpm install --frozen-lockfile
+corepack pnpm web:dev
+```
+
+Open <http://127.0.0.1:5173>. The recording is synthetic and labelled as such. The client is not deployed.
 
 ## Local setup
 
@@ -99,7 +110,9 @@ Use `pnpm` directly when the pinned version is active, or prefix it with `corepa
 | `pnpm test:integration` | Run the real PostgreSQL and PostGIS Testcontainers suite                                 |
 | `pnpm simulator`        | Run a seeded [workload](docs/SIMULATOR.md) in disposable local Docker containers         |
 | `pnpm simulator:replay` | Export or check a [recorded replay](docs/SIMULATOR.md#frontend-replay)                   |
-| `pnpm check`            | Run format, lint, type, unit and build checks                                            |
+| `pnpm web:dev`          | Start the [web client](docs/FRONTEND.md) with the recorded simulation                    |
+| `pnpm web:e2e`          | Build the web client and run its browser tests                                           |
+| `pnpm check`            | Run format, lint, type, unit and build checks for the API and the web client             |
 
 ### Dispatch
 
@@ -181,7 +194,8 @@ To exercise the whole flow in isolation, run `docker build -t tomato-live-api:sm
 | G1 dispatch race tests and G2 simulator                                | G1 tested through delivery and slot reuse. G2 [measured](docs/COMPETITION_RESULTS.md) in Phase 11B. |
 | B1 compatible route batching                                           | Phase 8B locally. [Rider guidance and customer ETA](docs/BATCHING.md).                              |
 | B3 endpoint-specific rate limiting                                     | Phase 10 locally. [Shared limits](docs/RATE_LIMITING.md), off by default.                           |
-| Other bonuses, operations dashboard and actor workflows                | Planned                                                                                             |
+| Recorded operations replay                                             | Phase 12A locally. [Web client](docs/FRONTEND.md) without a connection to the API.                  |
+| Other bonuses, live operations dashboard and actor workflows           | Planned                                                                                             |
 
 ### Test logins
 
