@@ -22,6 +22,8 @@ export type EventType =
   | 'order_cancelled'
   | 'surge_snapshot'
   | 'rate_limited'
+  | 'eta_observed'
+  | 'fault_injected'
   | 'run_stopping';
 
 type Fields = {
@@ -37,34 +39,40 @@ type Fields = {
 };
 
 export const timelineLimit = 20_000;
-// Movement is by far the most frequent event. It may never crowd out the
-// lifecycle events that a replay depends on.
-const movementLimit = 12_000;
+// Movement and estimates are by far the most frequent events. They may never
+// crowd out the lifecycle events that a replay depends on.
+const budgets = { rider_moved: 12_000, eta_observed: 3_000 } as const;
+type Sampled = keyof typeof budgets;
 
-type Entry = { at: number; line: string; sample?: number };
+type Entry = { at: number; line: string; type: EventType; sample?: number };
 
 export class Timeline {
   private entries: Entry[] = [];
   private readonly samples = new Map<string, number>();
-  private movements = 0;
-  private stride = 1;
+  private readonly kept = { rider_moved: 0, eta_observed: 0 };
+  /** Every n-th sample of an actor is kept. Doubles when a budget is full. */
+  readonly stride = { rider_moved: 1, eta_observed: 1 };
   dropped = 0;
   add(at: number, type: EventType, source: Source, fields: Fields = {}) {
     const entry: Entry = {
+      type,
       at: Math.round(at),
       line: JSON.stringify({ t_ms: Math.round(at), type, source, ...fields }),
     };
-    if (type === 'rider_moved') {
-      const rider = fields.rider ?? '';
-      entry.sample = this.samples.get(rider) ?? 0;
-      this.samples.set(rider, entry.sample + 1);
-      if (entry.sample % this.stride) {
+    if (type === 'rider_moved' || type === 'eta_observed') {
+      const key = `${type} ${type === 'rider_moved' ? fields.rider : fields.order}`;
+      entry.sample = this.samples.get(key) ?? 0;
+      this.samples.set(key, entry.sample + 1);
+      if (entry.sample % this.stride[type]) {
         this.dropped++;
         return;
       }
-      if (this.movements >= movementLimit) this.thin();
+      if (this.kept[type] >= budgets[type]) this.thin(type);
       // The stride may have doubled, or thinning may have freed nothing.
-      if (entry.sample % this.stride || this.movements >= movementLimit) {
+      if (
+        entry.sample % this.stride[type] ||
+        this.kept[type] >= budgets[type]
+      ) {
         this.dropped++;
         return;
       }
@@ -73,19 +81,27 @@ export class Timeline {
       this.dropped++;
       return;
     }
-    if (entry.sample !== undefined) this.movements++;
+    if (type === 'rider_moved' || type === 'eta_observed') this.kept[type]++;
     this.entries.push(entry);
   }
-  /** Halves every rider's sampling rate, so a long run stays covered to the end. */
-  private thin() {
-    this.stride *= 2;
+  /** Halves every actor's sampling rate, so a long run stays covered to the end. */
+  private thin(type: Sampled) {
+    this.stride[type] *= 2;
     const before = this.entries.length;
     this.entries = this.entries.filter(
-      ({ sample }) => sample === undefined || sample % this.stride === 0,
+      (entry) => entry.type !== type || entry.sample! % this.stride[type] === 0,
     );
     const removed = before - this.entries.length;
-    this.movements -= removed;
+    this.kept[type] -= removed;
     this.dropped += removed;
+  }
+  /** Time of the last retained movement, to compare with the last delivery. */
+  get lastMovement() {
+    return this.entries.reduce(
+      (last, { type, at }) =>
+        type === 'rider_moved' ? Math.max(last, at) : last,
+      0,
+    );
   }
   get size() {
     return this.entries.length;
@@ -147,7 +163,12 @@ export interface Report {
     config: Omit<SimulatorConfig, 'output'>;
     scenario: Record<string, unknown>;
     infrastructure: Record<string, unknown>;
-    timeline: { events: number; dropped: number };
+    timeline: {
+      events: number;
+      dropped: number;
+      movement_stride: number;
+      last_movement_ms: number;
+    };
     limitations: string[];
     reproduce: string[];
   };
@@ -193,13 +214,24 @@ ${run.failures.length ? '## Failures\n\n' + run.failures.map((f) => '- ' + f).jo
 
 ${json(metrics.orders)}
 
+## Demand checkpoint
+
+${json(metrics.checkpoint)}
+
+## Fleet
+
+${json(metrics.fleet)}
+
+${metrics.faults ? '## Deliberate faults\n\n' + json(metrics.faults) + '\n' : ''}
 ## Independent reconciliation
 
 ${json(reconciliation)}
 
-## Dispatch waits, database clock, milliseconds
+## Order stages, database clock, milliseconds
 
 ${table(dispatch.waits_ms)}
+
+${json(metrics.longest_pickup_waits)}
 
 ## HTTP latency, client monotonic clock, milliseconds
 
@@ -219,6 +251,10 @@ ${json(metrics.features)}
 
 ${json(metrics.infrastructure)}
 
+## Client and server diagnostics
+
+${json(metrics.diagnostics)}
+
 ## Limits of this evidence
 
 ${run.limitations.map((line) => '- ' + line).join('\n')}
@@ -237,12 +273,14 @@ export function writeReport(
   report: Report,
   timeline: Timeline,
   secrets: string[],
+  orders: object[] = [],
 ) {
   const directory = join(parent, report.run.run_id);
   mkdirSync(parent, { recursive: true });
   mkdirSync(directory);
   const files = {
     'timeline.ndjson': timeline.text(),
+    'orders.ndjson': orders.map((row) => JSON.stringify(row) + '\n').join(''),
     'metrics.json': JSON.stringify(report.metrics, null, 2) + '\n',
     'reconciliation.json':
       JSON.stringify(report.reconciliation, null, 2) + '\n',

@@ -27,14 +27,13 @@ export interface OrderRecord {
   customer: Actor;
   restaurant: Actor;
   pickup: Point;
+  /** Run-clock milliseconds at which checkout was actually sent. */
+  submittedAt: number;
   /** Run-clock milliseconds of each confirmed response. */
   at: Partial<Record<Stage, number>>;
 }
 
-/**
- * Phase 11B extension points. Defaults model healthy actors. Container
- * restarts live on Stack.restart, and streams already reconnect.
- */
+/** Defaults model healthy actors. faults.ts supplies the deliberate failures. */
 export interface Hooks {
   reportsGps(rider: string): boolean;
   acceptsOffer(rider: string, order: string): boolean;
@@ -69,6 +68,8 @@ export class World {
   readonly tracker: Tracker | undefined;
   readonly hooks: Hooks;
   readonly orders = new Map<string, OrderRecord>();
+  /** Run-clock time of the first scheduled arrival. */
+  begunAt = 0;
   /** Resolves when every scheduled order reaches a terminal state. */
   readonly finished = Promise.withResolvers<void>();
   onAdvance: (record: OrderRecord, stage: Stage) => void = () => {};

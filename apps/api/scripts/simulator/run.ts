@@ -5,6 +5,16 @@ import { roles } from '../../src/identity/model.ts';
 import { Client, ignoreStopped } from './client.ts';
 import { Clock, Stopped } from './clock.ts';
 import { reproduction, type SimulatorConfig } from './config.ts';
+import { matchSlow, watchProcess, type ServerResponse } from './diagnostics.ts';
+import { Faults, type Check } from './faults.ts';
+import {
+  databaseOffset,
+  history,
+  pickupWaits,
+  stageWaits,
+  stateAt,
+  type History,
+} from './lifecycle.ts';
 import { distribution, Metrics } from './metrics.ts';
 import { admit, processOrder } from './orders.ts';
 import {
@@ -22,14 +32,14 @@ import { cleanup, Stack } from './stack.ts';
 import { startSupport } from './support.ts';
 import { Tracker } from './tracking.ts';
 import {
-  dispatchWaits,
   judge,
+  liveViolations,
   sessions,
   sqlTotals,
   verify,
   type Reconciliation,
 } from './verify.ts';
-import { healthy, World, type Actor, type Hooks } from './world.ts';
+import { healthy, World, type Actor } from './world.ts';
 
 export interface RunContext {
   run: string;
@@ -37,7 +47,6 @@ export interface RunContext {
   git: Report['run']['git'];
   /** Aborted by a signal handler. The reason becomes the run status. */
   stop: AbortController;
-  hooks?: Hooks;
   log: (message: string) => void;
 }
 
@@ -156,11 +165,17 @@ async function watchInfrastructure(
     lock_waits: number;
     samples: number;
   },
+  everySample: () => void,
 ) {
   const { clock, metrics } = world;
   const containers = async () => {
     for (;;) {
-      for (const { role, cpu, memoryMiB } of await stack.stats()) {
+      // Docker cannot report a container that is restarting.
+      const stats = await stack.stats().catch(() => {
+        metrics.count('infrastructure.missed');
+        return [];
+      });
+      for (const { role, cpu, memoryMiB } of stats) {
         const peak = (peaks[role] ??= { memory_mib: 0, cpu_percent: 0 });
         peak.memory_mib = Math.max(
           peak.memory_mib,
@@ -180,6 +195,7 @@ async function watchInfrastructure(
       sampled.active = Math.max(sampled.active, now.active);
       sampled.lock_waits = Math.max(sampled.lock_waits, now.lock_waits);
       world.tracker?.sweep();
+      everySample();
       await clock.after(2000);
     }
   };
@@ -187,7 +203,10 @@ async function watchInfrastructure(
 }
 
 /** Evidence that only the servers have: planner, scheduler and limiter logs. */
-async function readLogs(stack: Stack) {
+async function readLogs(stack: Stack, runTime: (at: number) => number) {
+  // Includes tracking streams, which end late by design. matchSlow ignores
+  // whatever does not belong to a slow client request.
+  const responses: ServerResponse[] = [];
   const totals = {
     errors: 0,
     surge_changed: 0,
@@ -198,6 +217,13 @@ async function readLogs(stack: Stack) {
   for (const name of [...stack.apis, stack.names.worker])
     await stack.logs(name, (entry) => {
       if (Number(entry.level) >= 50) totals.errors++;
+      const ms = Number(entry.responseTime);
+      if (ms >= 100 && responses.length < 10_000)
+        responses.push({
+          api: stack.apis.indexOf(name) + 1,
+          ended_ms: Math.round(runTime(Number(entry.time))),
+          ms: Math.round(ms),
+        });
       const surge = entry.surge as
         { changed?: boolean; boost?: number; outcome?: string } | undefined;
       if (surge?.outcome === 'offered' && Number(surge.boost) > 0) {
@@ -217,33 +243,82 @@ async function readLogs(stack: Stack) {
         totals.limiter.unavailable += policy.unavailable;
       }
     });
-  return totals;
+  return { ...totals, responses };
 }
 
-function waitTables(
-  rows: Awaited<ReturnType<typeof dispatchWaits>>,
-  world: World,
-) {
-  const values = (
-    items: typeof rows,
-    key: 'offer_ms' | 'assigned_ms' | 'acceptance_ms',
-  ) =>
-    distribution(items.flatMap((row) => (row[key] === null ? [] : [row[key]])));
+/** Stage durations for the whole run, plus the first offer per fixed cohort. */
+function waitTables(past: History, world: World) {
+  const { riders, capacity } = world.config;
   const cohorts = Map.groupBy(
-    rows,
+    past.orders,
     (row) => world.orders.get(row.id)?.spec.cohort ?? 'unknown',
   );
   return {
-    'READY to first offer': values(rows, 'offer_ms'),
-    'READY to accepted assignment': values(rows, 'assigned_ms'),
-    'Offer to acceptance': values(rows, 'acceptance_ms'),
+    ...stageWaits(past, riders * capacity),
     ...Object.fromEntries(
       Array.from(cohorts)
         .sort(([a], [b]) => a.localeCompare(b))
         .map(([name, items]) => [
           `READY to first offer, ${name} cohort`,
-          values(items, 'offer_ms'),
+          distribution(
+            items.flatMap((row) =>
+              row.ready === null || row.offered === null
+                ? []
+                : [row.offered - row.ready],
+            ),
+          ),
         ]),
+    ),
+  };
+}
+
+/** One line per scheduled order. Times are seconds after the first arrival. */
+function orderRows(past: History, world: World, databaseBegun: number) {
+  const stored = new Map(past.orders.map((row) => [row.id, row]));
+  const sent = new Map(
+    [...world.orders.values()].map((record) => [record.spec.alias, record]),
+  );
+  const seconds = (at: number | null | undefined, origin: number) =>
+    at === null || at === undefined
+      ? null
+      : Number(((at - origin) / 1000).toFixed(3));
+  return world.scenario.orders.map((spec) => {
+    const record = sent.get(spec.alias);
+    const row = record && stored.get(record.id);
+    const db = (at: number | null | undefined) => seconds(at, databaseBegun);
+    return {
+      order: spec.alias,
+      scheduled: spec.arrivalMs / 1000,
+      submitted: seconds(record?.submittedAt, world.begunAt),
+      created: db(row?.created),
+      paid: db(row?.paid),
+      ready: db(row?.ready),
+      first_offer: db(row?.offered),
+      assigned: db(row?.assigned),
+      picked_up: db(row?.pickedUp),
+      delivered: db(row?.delivered),
+      cancelled: db(row?.cancelled),
+      offers: row?.offers ?? 0,
+    };
+  });
+}
+
+/** What each rider demonstrably did. An idle rider is never called moving. */
+function fleetActivity(riders: Rider[]) {
+  const count = (test: (rider: Rider) => boolean) => riders.filter(test).length;
+  return {
+    riders: riders.length,
+    reported_gps: count((r) => r.activity.reports > 0),
+    moved: count((r) => r.activity.moved > 0),
+    assigned_work: count((r) => r.assignments > 0),
+    idle_without_work: count((r) => !r.assignments && !r.activity.moved),
+    assigned_but_never_moved: count(
+      (r) => r.assignments > 0 && !r.activity.moved,
+    ),
+    gps_reports: riders.reduce((sum, r) => sum + r.activity.reports, 0),
+    gps_reports_with_movement: riders.reduce(
+      (sum, r) => sum + r.activity.moved,
+      0,
     ),
   };
 }
@@ -269,6 +344,17 @@ export async function simulate(context: RunContext) {
   let logs: Awaited<ReturnType<typeof readLogs>> | undefined;
   let waits: ReturnType<typeof waitTables> | undefined;
   let totals: Awaited<ReturnType<typeof sqlTotals>> | undefined;
+  let past: History | undefined;
+  let riders: Rider[] = [];
+  let checks: Check[] | undefined;
+  let processWatch: ReturnType<typeof watchProcess> | undefined;
+  let processResult:
+    ReturnType<NonNullable<typeof processWatch>['stop']> | undefined;
+  /** Epoch milliseconds of the first arrival on the PostgreSQL clock. */
+  let databaseBegun = 0;
+  let live: Record<string, unknown> | undefined;
+  const faults = config.faults ? new Faults() : undefined;
+  const wallAtZero = Date.now() - clock.now();
   let infrastructure: Record<string, unknown> = {};
   let workloadMs: number | undefined;
   let unfinishedStreams = 0;
@@ -302,9 +388,32 @@ export async function simulate(context: RunContext) {
       metrics,
       timeline,
       tracker,
-      hooks: context.hooks ?? healthy,
+      hooks: faults ?? healthy,
     });
     const active = world;
+    if (tracker) {
+      // Estimates change constantly. A replay needs one per order every
+      // fifteen seconds, and every change of stage.
+      const shown = new Map<string, { at: number; stage: unknown }>();
+      tracker.onEta = (id, eta, at) => {
+        const last = shown.get(id);
+        if (last && last.stage === eta.stage && at - last.at < 15_000) return;
+        shown.set(id, { at, stage: eta.stage });
+        const { stage, method, remaining_seconds } = eta;
+        timeline.add(at, 'eta_observed', 'api', {
+          order: active.orders.get(id)!.spec.alias,
+          detail: {
+            stage,
+            method,
+            remaining_seconds,
+            lower_seconds: eta.lower_seconds,
+            upper_seconds: eta.upper_seconds,
+            shared: eta.shared_delivery === true,
+          },
+        });
+      };
+    }
+    processWatch = watchProcess(clock, client, metrics);
 
     log('Provisioning actors through the evaluator endpoint');
     const cast = await provision(client, scenario, config.capacity);
@@ -326,7 +435,7 @@ export async function simulate(context: RunContext) {
               ? { point: actor.home }
               : {}),
         });
-    const riders = scenario.riders.map(
+    riders = scenario.riders.map(
       (rider, index) =>
         new Rider(active, { ...cast.riders[index]!, ...rider, index }),
     );
@@ -343,11 +452,41 @@ export async function simulate(context: RunContext) {
     );
     const broken = Promise.withResolvers<never>();
     broken.promise.catch(() => {});
+    const offset = await databaseOffset(stack.db, () => clock.now());
     const begun = clock.now();
+    active.begunAt = begun;
+    databaseBegun = begun + offset;
+    // The client counters at the checkpoint. Order states come from stored
+    // history, which can be read for the exact instant afterwards.
+    const checkpoint = async () => {
+      if (!config.checkpointSeconds) return;
+      await clock.until(begun + config.checkpointSeconds * 1000);
+      const errors = Object.fromEntries(
+        ['unexpected', 'rate_limited', 'transient', 'transport'].map((kind) => [
+          kind,
+          Object.entries(metrics.counters('http.')).reduce(
+            (sum, [name, n]) => sum + (name.endsWith('.' + kind) ? n : 0),
+            0,
+          ),
+        ]),
+      );
+      live = {
+        attempted: metrics.get('orders.attempted'),
+        confirmed_by_responses: metrics.get('orders.created'),
+        http_errors: errors,
+      };
+      const violations = await liveViolations(stack.db, config.capacity);
+      live.violations = violations;
+      failures.push(...violations.map((name) => 'at the checkpoint: ' + name));
+    };
     const background = [
+      checkpoint().catch(ignoreStopped),
+      ...(faults ? [faults.run(active, stack, riders, begun)] : []),
       ...riders.map((rider) => rider.start()),
       watchOperations(active, admin).catch(ignoreStopped),
-      watchInfrastructure(active, stack, peaks, sampled).catch(ignoreStopped),
+      watchInfrastructure(active, stack, peaks, sampled, () =>
+        processWatch?.sample(),
+      ).catch(ignoreStopped),
       admit(active, begun, (spec) =>
         processOrder(
           active,
@@ -408,6 +547,7 @@ export async function simulate(context: RunContext) {
     timeline.add(clock.now(), 'run_stopping', 'simulator', {
       detail: { status },
     });
+    processResult = processWatch?.stop();
     await tracker?.finish(0);
     await support?.close().catch((error) => failed(error, 'support shutdown'));
   }
@@ -430,6 +570,7 @@ export async function simulate(context: RunContext) {
       // Give both processes one interval to flush their last log summaries.
       if (features.rateLimits)
         await new Promise((resolve) => setTimeout(resolve, 5500));
+      totals = await sqlTotals(stack.db);
       result = await verify(stack.db, expected);
       failures.push(
         ...judge(
@@ -439,9 +580,14 @@ export async function simulate(context: RunContext) {
           status === 'completed' || status === 'timed_out',
         ).map((failure) => 'reconciliation: ' + failure),
       );
-      waits = waitTables(await dispatchWaits(stack.db), world);
-      totals = await sqlTotals(stack.db);
-      logs = await readLogs(stack);
+      past = await history(stack.db);
+      waits = waitTables(past, world);
+      if (faults) {
+        checks = await faults.verify(world, stack.db);
+        for (const { name, passed } of checks)
+          if (!passed) failures.push('fault scenario: ' + name);
+      }
+      logs = await readLogs(stack, (at) => at - wallAtZero);
       if (logs.errors) failures.push(`server log errors: ${logs.errors}`);
     } catch (error) {
       failed(error, 'reconciliation');
@@ -455,8 +601,21 @@ export async function simulate(context: RunContext) {
       (total, [name, count]) => total + (name.endsWith('.' + kind) ? count : 0),
       0,
     );
-  for (const kind of ['unexpected', 'rate_limited', 'transient', 'transport'])
-    if (outcomesOf(kind)) failures.push(`HTTP ${kind}: ${outcomesOf(kind)}`);
+  // Only errors observed around a deliberate restart are accepted.
+  const { tolerated } = faults ?? {
+    tolerated: { transient: 0, transport: 0, disconnects: 0 },
+  };
+  for (const kind of [
+    'unexpected',
+    'rate_limited',
+    'transient',
+    'transport',
+  ] as const) {
+    const allowed =
+      kind === 'transient' || kind === 'transport' ? tolerated[kind] : 0;
+    if (outcomesOf(kind) > allowed)
+      failures.push(`HTTP ${kind}: ${outcomesOf(kind) - allowed}`);
+  }
   if (metrics.get('tracking.frames.foreign'))
     failures.push('a stream carried another order');
   if (metrics.get('tracking.lifecycle.missing'))
@@ -465,14 +624,28 @@ export async function simulate(context: RunContext) {
     );
   if (unfinishedStreams)
     failures.push(`streams without a terminal event: ${unfinishedStreams}`);
-  if (metrics.sum('tracking.disconnects.'))
+  const disconnects =
+    metrics.sum('tracking.disconnects.') - tolerated.disconnects;
+  if (disconnects > 0)
+    failures.push(`unexpected stream disconnects: ${disconnects}`);
+  const fleet = fleetActivity(riders);
+  if (status === 'completed' && fleet.reported_gps !== config.riders)
+    failures.push(`riders without GPS: ${config.riders - fleet.reported_gps}`);
+  if (fleet.assigned_but_never_moved)
     failures.push(
-      `unexpected stream disconnects: ${metrics.sum('tracking.disconnects.')}`,
+      `assigned riders that never moved: ${fleet.assigned_but_never_moved}`,
     );
 
   const orders = metrics.counters('orders.');
   const completed = expected.delivered + expected.cancelled;
   const elapsed = clock.now();
+  const rows = past && world ? orderRows(past, world, databaseBegun) : [];
+  const last = (key: 'submitted' | 'assigned' | 'delivered') =>
+    rows.reduce((max, row) => Math.max(max, row[key] ?? 0), 0);
+  const at = config.checkpointSeconds;
+  const aliases = new Map(
+    [...(world?.orders ?? [])].map(([id, { spec }]) => [id, spec.alias]),
+  );
   const report: Report = {
     run: {
       schema_version: schemaVersion,
@@ -501,7 +674,12 @@ export async function simulate(context: RunContext) {
         ),
       },
       infrastructure,
-      timeline: { events: timeline.size, dropped: timeline.dropped },
+      timeline: {
+        events: timeline.size,
+        dropped: timeline.dropped,
+        movement_stride: timeline.stride.rider_moved,
+        last_movement_ms: timeline.lastMovement,
+      },
       limitations,
       reproduce: [`docker build -t ${config.image} .`, reproduction(config)],
     },
@@ -513,6 +691,8 @@ export async function simulate(context: RunContext) {
           'Nearest rank. Above 10,000 observations a uniform reservoir is used and its size is given as sampled.',
         dispatch:
           'Milliseconds between PostgreSQL timestamps of the same database.',
+        checkpoint:
+          'Order states come from stored history as of that instant. Seconds count from the first scheduled arrival.',
         intentional: 'Deliberate duplicates and probes. Excluded from errors.',
         distance:
           'Straight-line metres driven by the synthetic movement model. Not road distance.',
@@ -528,6 +708,58 @@ export async function simulate(context: RunContext) {
         offers: metrics.counters('offers.'),
         assignments_withdrawn: metrics.get('assignments.withdrawn'),
         cancellations_too_late: metrics.get('cancellations.too_late'),
+      },
+      demand: {
+        arrival_window_seconds: config.arrivalSeconds,
+        last_submission_seconds: last('submitted'),
+        last_assignment_seconds: last('assigned'),
+        last_delivery_seconds: last('delivered'),
+        drain_after_last_submission_seconds: Number(
+          Math.max(0, last('delivered') - last('submitted')).toFixed(1),
+        ),
+        scheduling_lag_ms: metrics.distribution('demand.lag'),
+      },
+      checkpoint:
+        past && at
+          ? {
+              at_seconds: at,
+              scheduled: rows.filter((row) => row.scheduled <= at).length,
+              submitted: rows.filter(
+                (row) => row.submitted !== null && row.submitted <= at,
+              ).length,
+              ...stateAt(past, databaseBegun + at * 1000),
+              total_slots: config.riders * config.capacity,
+              // Absent when every order finished before this moment.
+              live: live ?? null,
+            }
+          : null,
+      fleet,
+      ...(faults
+        ? { faults: { checks: checks ?? [], tolerated: faults.tolerated } }
+        : {}),
+      longest_pickup_waits: pickupWaits(past?.orders ?? [])
+        .slice(0, 5)
+        .map(({ id, wait_ms, overtaken }) => ({
+          order: aliases.get(id),
+          seconds: Number((wait_ms / 1000).toFixed(1)),
+          newer_orders_collected_first: overtaken,
+        })),
+      fairness: {
+        overdue_seconds: config.overdueSeconds,
+        independent_choices: metrics.get('stops.independent'),
+        changed_by_age: metrics.get('stops.protected'),
+        orders_overtaken: pickupWaits(past?.orders ?? []).filter(
+          ({ overtaken }) => overtaken,
+        ).length,
+      },
+      diagnostics: {
+        ...(processResult ?? {}),
+        client_queue_ms: metrics.distribution('client.queue'),
+        connect_ms: metrics.distribution('client.connect'),
+        slow_requests: matchSlow(
+          world?.client.slow ?? [],
+          logs?.responses ?? [],
+        ),
       },
       dispatch: {
         waits_ms: waits ?? {},
@@ -599,6 +831,7 @@ export async function simulate(context: RunContext) {
     report,
     timeline,
     secrets,
+    rows,
   );
   if (redactions)
     failures.push(`redacted secrets in the report: ${redactions}`);

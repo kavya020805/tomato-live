@@ -61,8 +61,14 @@ export async function processOrder(world: World, cast: Cast, spec: OrderSpec) {
     customer,
     restaurant,
     pickup: world.scenario.restaurants[spec.restaurant]!.pickup,
+    submittedAt: reply.startedAt,
     at: {},
   };
+  // Arrivals follow the schedule, never the completion of earlier orders.
+  metrics.observe(
+    'demand.lag',
+    reply.startedAt - (world.begunAt + spec.arrivalMs),
+  );
   world.orders.set(id, record);
   world.advance(record, 'created', reply.finishedAt);
   await tracker?.follow(id, customer.token);

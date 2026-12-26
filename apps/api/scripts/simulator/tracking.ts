@@ -152,6 +152,9 @@ export class Tracker {
   private readonly open = new Map<AbortController, { heard: number }>();
   private readonly running = new Set<Promise<void>>();
   private closing = false;
+  /** Called with every estimate a customer receives. */
+  onEta: (orderId: string, eta: Record<string, unknown>, at: number) => void =
+    () => {};
 
   constructor(client: Client, clock: Clock, metrics: Metrics) {
     this.client = client;
@@ -234,6 +237,7 @@ export class Tracker {
         return 'refused';
       }
       this.metrics.count('tracking.opened');
+      if (state.lastEventId) this.metrics.count('tracking.resumed');
       this.metrics.observe('tracking.connect', this.clock.now() - startedAt);
       const parse = frameParser();
       let first = true;
@@ -259,11 +263,12 @@ export class Tracker {
               now,
               state.assignedAt,
             );
-          if (
-            kind === 'eta' &&
-            (frame.data.eta as { shared_delivery?: boolean }).shared_delivery
-          )
-            this.metrics.count('tracking.frames.eta_shared');
+          if (kind === 'eta') {
+            const eta = frame.data.eta as Record<string, unknown>;
+            if (eta.shared_delivery)
+              this.metrics.count('tracking.frames.eta_shared');
+            this.onEta(state.orderId, eta, now);
+          }
         }
       }
       return 'closed';

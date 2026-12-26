@@ -113,23 +113,13 @@ export function judge(
   return failures;
 }
 
-/** Order-level dispatch waits, measured entirely by the database clock. */
-export async function dispatchWaits(db: Db) {
-  return (
-    await sql<{
-      id: string;
-      offer_ms: number | null;
-      assigned_ms: number | null;
-      acceptance_ms: number | null;
-      offers: number;
-    }>`SELECT q.order_id AS id,
-      extract(epoch FROM min(d.created_at)-q.created_at)::float8*1000 AS offer_ms,
-      extract(epoch FROM max(d.accepted_at)-q.created_at)::float8*1000 AS assigned_ms,
-      max(extract(epoch FROM d.accepted_at-d.created_at))::float8*1000 AS acceptance_ms,
-      count(d.offer_id)::int AS offers
-    FROM dispatch_requests q LEFT JOIN dispatch_offers d USING(order_id)
-    GROUP BY q.order_id,q.created_at`.execute(db)
-  ).rows;
+/** Names of the checks that fail right now, while the workload is running. */
+export async function liveViolations(db: Db, capacity: number) {
+  const core = await reconcile(db);
+  const extra = await inspect(db, capacity);
+  return Object.entries({ ...core.violations, ...extra.violations }).flatMap(
+    ([name, count]) => (count ? [`${name}: ${count}`] : []),
+  );
 }
 
 export async function sqlTotals(db: Db) {
@@ -139,7 +129,17 @@ export async function sqlTotals(db: Db) {
   }>`SELECT sum(calls)::int AS calls,round(sum(total_exec_time)::numeric,1)::float8 AS total_ms FROM pg_stat_statements`.execute(
     db,
   );
-  return rows[0]!;
+  // Statement text is parameterized, so it carries no values.
+  const { rows: slowest } = await sql<{
+    statement: string;
+    calls: number;
+    mean_ms: number;
+    max_ms: number;
+  }>`SELECT left(regexp_replace(query,'\\s+',' ','g'),90) AS statement,calls::int,
+      round(mean_exec_time::numeric,2)::float8 AS mean_ms,round(max_exec_time::numeric,1)::float8 AS max_ms
+    FROM pg_stat_statements WHERE query ~* '^\\s*(select|insert|update|delete|with)'
+    ORDER BY max_exec_time DESC LIMIT 5`.execute(db);
+  return { ...rows[0]!, slowest };
 }
 
 export async function sessions(db: Db) {

@@ -18,6 +18,14 @@ export function classify(
   return 'unexpected';
 }
 
+export const slowRequestMs = 500;
+export interface SlowRequest {
+  operation: string;
+  started_ms: number;
+  ms: number;
+  /** One-based API instance. */
+  api: number;
+}
 export const maxAttempts = 4;
 /** Milliseconds before the next attempt, or undefined to give up. */
 export function retryDelay(
@@ -81,6 +89,8 @@ export class Client {
   private readonly gate;
   private readonly send: typeof fetch;
   private turn = 0;
+  /** Outliers with their time, to compare with server and host evidence. */
+  readonly slow: SlowRequest[] = [];
 
   constructor(
     urls: string[],
@@ -123,27 +133,34 @@ export class Client {
       options.raw ??
       (options.json === undefined ? undefined : JSON.stringify(options.json));
     const kind = options.intentional ? 'intentional.' : '';
+    // A retry goes to the next instance, as it would behind a load balancer.
+    const first = options.api ?? this.turn++;
     for (let attempt = 1; ; attempt++) {
       this.clock.check();
+      const queuedAt = this.clock.now();
       const result = await this.gate.run(async () => {
         this.clock.check();
         const startedAt = this.clock.now();
+        this.metrics.observe('client.queue', startedAt - queuedAt);
         try {
-          const response = await this.send(this.url(path, options.api), {
-            method,
-            redirect: 'manual',
-            signal: AbortSignal.timeout(10_000),
-            headers: {
-              ...(options.token
-                ? { authorization: 'Bearer ' + options.token }
-                : {}),
-              ...(body === undefined
-                ? {}
-                : { 'content-type': 'application/json' }),
-              ...options.headers,
+          const response = await this.send(
+            this.url(path, first + attempt - 1),
+            {
+              method,
+              redirect: 'manual',
+              signal: AbortSignal.timeout(10_000),
+              headers: {
+                ...(options.token
+                  ? { authorization: 'Bearer ' + options.token }
+                  : {}),
+                ...(body === undefined
+                  ? {}
+                  : { 'content-type': 'application/json' }),
+                ...options.headers,
+              },
+              ...(body === undefined ? {} : { body }),
             },
-            ...(body === undefined ? {} : { body }),
-          });
+          );
           rejectRedirect(response.status, response.headers.get('location'));
           const payload = (await response.json()) as T & {
             error?: { code?: string };
@@ -183,6 +200,13 @@ export class Client {
         : classify(status, code, options.expected);
       this.metrics.count(`http.${operation}.${kind}${outcome}`);
       this.metrics.observe(`http.${operation}`, finishedAt - startedAt);
+      if (finishedAt - startedAt >= slowRequestMs && this.slow.length < 200)
+        this.slow.push({
+          operation,
+          started_ms: Math.round(startedAt),
+          ms: Math.round(finishedAt - startedAt),
+          api: ((first + attempt - 1) % this.urls.length) + 1,
+        });
       if (outcome === 'ok' || outcome === 'expected')
         return {
           status,

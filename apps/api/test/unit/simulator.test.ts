@@ -716,6 +716,20 @@ describe('verdict and reports', () => {
     expect(times).toEqual(times.toSorted((a, b) => a - b));
   });
 
+  it('limits estimates separately from movement', () => {
+    const timeline = new Timeline();
+    for (let i = 0; i < 9000; i++) {
+      timeline.add(i, 'eta_observed', 'api', { order: `O${i % 300}` });
+      timeline.add(i, 'rider_moved', 'api', { rider: `R${i % 100}` });
+    }
+    const kept = (type: string) =>
+      timeline.text().split(`"type":"${type}"`).length - 1;
+    expect(kept('rider_moved')).toBe(9000);
+    expect(kept('eta_observed')).toBeLessThanOrEqual(3000);
+    expect(kept('eta_observed')).toBeGreaterThan(1000);
+    expect(timeline.lastMovement).toBe(8999);
+  });
+
   it('thins movement evenly so every rider is covered until the end', () => {
     const timeline = new Timeline();
     const riders = 100;
@@ -759,7 +773,12 @@ describe('verdict and reports', () => {
           config: config(),
           scenario: {},
           infrastructure: { leaked: 'private-value' },
-          timeline: { events: 1, dropped: 0 },
+          timeline: {
+            events: 1,
+            dropped: 0,
+            movement_stride: 1,
+            last_movement_ms: 0,
+          },
           limitations: [],
           reproduce: [],
         },
@@ -775,6 +794,7 @@ describe('verdict and reports', () => {
       expect(written.redactions).toBe(1);
       expect(readdirSync(written.directory).sort()).toEqual([
         'metrics.json',
+        'orders.ndjson',
         'reconciliation.json',
         'report.md',
         'run.json',

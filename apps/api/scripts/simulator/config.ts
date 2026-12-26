@@ -41,12 +41,16 @@ export interface SimulatorConfig {
   /** Modelled seconds before newer collections may no longer go first. */
   overdueSeconds: number;
   concurrency: number;
+  /** Wall-clock moment of the demand checkpoint. Zero skips it. */
+  checkpointSeconds: number;
   maxRuntimeSeconds: number;
   adminSeconds: number;
   tracking: boolean;
   support: boolean;
   cancellations: number;
   replays: number;
+  /** Runs the deliberate outages and refusals described in faults.ts. */
+  faults: boolean;
   image: string;
   output: string;
   keep: boolean;
@@ -63,14 +67,17 @@ const base = {
   timeScale: 4,
   overdueSeconds: 600,
   concurrency: 32,
+  checkpointSeconds: 120,
   adminSeconds: 5,
   tracking: true,
   support: false,
   cancellations: 0,
+  faults: false,
 } as const;
 
 // Counts, arrival windows and geography. Everything else is shared, so a
-// profile never changes the movement or service assumptions.
+// profile never changes the movement or service assumptions. The one exception
+// is throughput, whose shorter synthetic trips are its stated purpose.
 export const profiles = {
   smoke: {
     ...base,
@@ -100,9 +107,46 @@ export const profiles = {
     restaurants: 10,
     customers: 300,
     orders: 300,
-    arrivalSeconds: 60,
+    arrivalSeconds: 120,
     maxRuntimeSeconds: 1500,
     replays: 15,
+  },
+  g2: {
+    ...base,
+    riders: 100,
+    restaurants: 10,
+    customers: 200,
+    orders: 200,
+    arrivalSeconds: 60,
+    maxRuntimeSeconds: 1500,
+    replays: 10,
+  },
+  throughput: {
+    ...base,
+    riders: 100,
+    restaurants: 10,
+    customers: 300,
+    orders: 300,
+    layout: 'compact',
+    preparation: 'immediate',
+    arrivalSeconds: 60,
+    timeScale: 10,
+    maxRuntimeSeconds: 600,
+    replays: 15,
+  },
+  recovery: {
+    ...base,
+    riders: 10,
+    restaurants: 4,
+    customers: 60,
+    orders: 60,
+    // Short trips and more demand than slots, so work is always waiting.
+    layout: 'compact',
+    preparation: 'immediate',
+    arrivalSeconds: 60,
+    maxRuntimeSeconds: 1200,
+    replays: 4,
+    faults: true,
   },
   concentrated: {
     ...base,
@@ -150,6 +194,7 @@ const ranges = {
   timeScale: [1, 20],
   overdueSeconds: [0, 7200],
   concurrency: [1, 64],
+  checkpointSeconds: [0, 3600],
   maxRuntimeSeconds: [10, 7200],
   adminSeconds: [2, 60],
   cancellations: [0, 1000],
@@ -176,6 +221,10 @@ export function validate(config: SimulatorConfig): SimulatorConfig {
   if (config.cancellations > config.orders)
     fail('cancellations cannot exceed orders.');
   if (config.replays > config.orders) fail('replays cannot exceed orders.');
+  if (config.faults && (!config.tracking || config.apis < 2))
+    fail('Fault scenarios need tracking and at least two APIs.');
+  if (config.faults && config.orders < config.riders * config.capacity * 1.5)
+    fail('Fault scenarios need more orders than the fleet can hold at once.');
   for (const [key, value, allowed] of [
     ['arrival', config.arrival, arrivals],
     ['preparation', config.preparation, preparations],
@@ -214,6 +263,7 @@ const options = {
   'poll-ms': { type: 'string' },
   'time-scale': { type: 'string' },
   'overdue-seconds': { type: 'string' },
+  'checkpoint-seconds': { type: 'string' },
   concurrency: { type: 'string' },
   'max-runtime': { type: 'string' },
   'admin-seconds': { type: 'string' },
@@ -222,6 +272,7 @@ const options = {
   cancellations: { type: 'string' },
   replays: { type: 'string' },
   image: { type: 'string' },
+  build: { type: 'boolean' },
   output: { type: 'string' },
   keep: { type: 'boolean' },
   cleanup: { type: 'string' },
@@ -238,11 +289,13 @@ export const usage = `Usage: pnpm simulator --profile <${Object.keys(profiles).j
   --preparation <${preparations.join('|')}>
   --gps-seconds <n>  --poll-ms <n>  --time-scale <n>  --concurrency <n>
   --overdue-seconds <n>      Modelled age that stops newer collections (0 = off)
+  --checkpoint-seconds <n>   Demand checkpoint after the first arrival (0 = off)
   --max-runtime <seconds>    Stop and report after this long
   --no-tracking              Skip customer SSE streams
   --support                  Ask support questions using offline fixtures
   --cancellations <n>        Cancel this many orders at mixed stages
   --replays <n>              Repeat this many checkouts, payments and acceptances
+  --build                    Build the image from this checkout first
   --image <tag>              Local image (default tomato-live-api:simulator)
   --output <dir>             Report parent directory (default .tools/simulator)
   --keep                     Leave the containers running and print a cleanup command
@@ -252,7 +305,7 @@ The simulator only starts its own local containers. It has no target option.`;
 export type Command =
   | { kind: 'help' }
   | { kind: 'cleanup'; run: string }
-  | { kind: 'run'; config: SimulatorConfig };
+  | { kind: 'run'; config: SimulatorConfig; build: boolean };
 
 export function parseCommand(argv: string[]): Command {
   let values;
@@ -300,6 +353,11 @@ export function parseCommand(argv: string[]): Command {
     pollMs: number(values['poll-ms'], defaults.pollMs),
     timeScale: number(values['time-scale'], defaults.timeScale),
     overdueSeconds: number(values['overdue-seconds'], defaults.overdueSeconds),
+    checkpointSeconds: number(
+      values['checkpoint-seconds'],
+      defaults.checkpointSeconds,
+    ),
+    faults: defaults.faults,
     concurrency: number(values.concurrency, defaults.concurrency),
     maxRuntimeSeconds: number(
       values['max-runtime'],
@@ -317,7 +375,11 @@ export function parseCommand(argv: string[]): Command {
     output: values.output ?? '.tools/simulator',
     keep: values.keep ?? false,
   };
-  return { kind: 'run', config: validate(config) };
+  return {
+    kind: 'run',
+    config: validate(config),
+    build: values.build ?? false,
+  };
 }
 
 /** Reproduces the same effective configuration, including every override. */
@@ -352,6 +414,7 @@ export function reproduction(config: SimulatorConfig) {
     ['poll-ms', 'pollMs'],
     ['time-scale', 'timeScale'],
     ['overdue-seconds', 'overdueSeconds'],
+    ['checkpoint-seconds', 'checkpointSeconds'],
     ['concurrency', 'concurrency'],
     ['max-runtime', 'maxRuntimeSeconds'],
     ['admin-seconds', 'adminSeconds'],

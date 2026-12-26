@@ -39,7 +39,7 @@ function summarize(run: string, config: SimulatorConfig) {
   features     batching ${on(features.batching)}, surge ${on(features.surge)}, rate limits ${on(features.rateLimits)}
   clocks       ${config.timeScale}x modelled travel, service and cooking. GPS every ${config.gpsSeconds} real seconds
   tracking     ${on(config.tracking)}, support fixtures ${on(config.support)}
-  special      ${config.replays} replayed orders, ${config.cancellations} cancellations
+  special      ${config.replays} replayed orders, ${config.cancellations} cancellations, deliberate faults ${on(config.faults)}
   target       ${config.apis} API and 1 worker container, local and disposable`);
 }
 
@@ -53,6 +53,14 @@ async function main() {
   const { config } = command;
   const run = createRunId();
   summarize(run, config);
+  if (command.build) {
+    print('Building ' + config.image);
+    execFileSync('docker', ['build', '--quiet', '-t', config.image, '.'], {
+      cwd: root,
+      stdio: ['ignore', 'ignore', 'inherit'],
+      windowsHide: true,
+    });
+  }
   const stop = new AbortController();
   const interrupt = () => {
     if (stop.signal.aborted) return;
@@ -73,6 +81,14 @@ async function main() {
   print(
     `${outcome.failures.length ? 'FAILED' : outcome.status.toUpperCase()}: ${delivered} delivered, ${cancelled} cancelled, ${outcome.report.run.incomplete_orders} remaining`,
   );
+  const { checkpoint, demand } = outcome.report.metrics as {
+    checkpoint: Record<string, number> | null;
+    demand: Record<string, number>;
+  };
+  if (checkpoint)
+    print(
+      `At ${checkpoint.at_seconds} s: ${checkpoint.submitted} submitted, ${checkpoint.assigned} assigned, ${checkpoint.delivered} delivered. Last delivery at ${demand.last_delivery_seconds} s`,
+    );
   for (const failure of outcome.failures) print('  - ' + failure);
   print('Report: ' + outcome.directory);
   process.exitCode = exitCode(outcome.status, outcome.failures);

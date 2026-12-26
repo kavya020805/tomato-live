@@ -231,7 +231,15 @@ export class Stack {
     this.urls[index] = url;
   }
 
-  /** Extension point for Phase 11B. Only this run's own containers restart. */
+  /** A gap between stop and start lets work queue up without a worker. */
+  async stopWorker() {
+    await docker(['stop', '--time', '10', this.names.worker]);
+  }
+  async startWorker() {
+    await docker(['start', this.names.worker]);
+  }
+
+  /** Only this run's own containers restart. */
   async restart(target: 'worker' | 'database' | { api: number }) {
     const name =
       target === 'worker'

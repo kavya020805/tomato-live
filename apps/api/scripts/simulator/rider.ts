@@ -41,6 +41,9 @@ export class Rider {
   private publishing: Promise<unknown> = Promise.resolve();
   private route = '';
   private revision = 0;
+  private reported: Point | undefined;
+  /** Confirmed reports, and those that show a new position. */
+  readonly activity = { reports: 0, moved: 0, lastReceivedAt: '' };
 
   constructor(world: World, actor: RiderActor) {
     this.world = world;
@@ -50,6 +53,13 @@ export class Rider {
 
   private get path() {
     return '/api/riders/' + this.actor.id;
+  }
+  /** Orders this rider holds now, and has ever held. */
+  get load() {
+    return this.work.size;
+  }
+  get assignments() {
+    return this.work.size + this.finished.size;
   }
   get position() {
     return positionAt(this.leg, this.world.clock.now());
@@ -77,6 +87,15 @@ export class Rider {
           },
         );
         if (reply.outcome !== 'ok') return;
+        const { activity, reported } = this;
+        activity.reports++;
+        activity.lastReceivedAt = reply.body.received_at;
+        if (
+          reported &&
+          (reported.lat !== point.lat || reported.lng !== point.lng)
+        )
+          activity.moved++;
+        this.reported = point;
         tracker?.gps.sent(
           `${this.actor.id} ${reply.body.received_at}`,
           reply.startedAt,
