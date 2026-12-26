@@ -87,6 +87,16 @@ it.each([
   },
 );
 
+it('reports whole seconds for a stall of fractional length', () => {
+  const stalled = classify(
+    facts('PICKED_UP', 100, { assigned: true, stationary: 40.4 }),
+  );
+  expect(stalled).toMatchObject({
+    code: 'MOVEMENT_STALLED',
+    observed_seconds: 40,
+  });
+});
+
 it('binds six real tools to one immutable projection and records only successful calls', () => {
   const data = facts('READY', 200, { expired: 3 });
   const tools = bindTools(data);

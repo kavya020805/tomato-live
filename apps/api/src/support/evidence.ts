@@ -39,7 +39,9 @@ export function evidence(row: Row) {
     location: Object.freeze({
       gps: input.gps,
       receipt_age_seconds: elapsed(input.now, row.receipt?.toISOString()),
-      stall_seconds: speed.stallSeconds,
+      // Durations leave this boundary as whole seconds, like every other one.
+      // The operations response accepts nothing else.
+      stall_seconds: Math.floor(speed.stallSeconds),
       movement: active ? speed.source : null,
     }),
     eta: Object.freeze(eta),

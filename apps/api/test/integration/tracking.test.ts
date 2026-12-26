@@ -1080,6 +1080,30 @@ it('filters before limiting, traverses UUID cursors and agrees on paid cancellat
   });
 });
 
+it('reviews a rider that stopped moving a fractional number of seconds ago', async () => {
+  const { customer, rider, store } = await fixture();
+  const admin = await adminActor();
+  const id = await create(customer, store);
+  await pay(id);
+  await status(id, store, 'ACCEPTED');
+  await status(id, store, 'READY');
+  await ping(rider);
+  await accept(await offer(id, rider), rider);
+  await status(id, rider, 'PICKED_UP');
+  await sql`UPDATE order_events SET occurred_at=statement_timestamp()-interval '40.4 seconds' WHERE order_id=${id} AND status='PICKED_UP'`.execute(
+    db,
+  );
+  await sql`UPDATE rider_locations SET movement_at=statement_timestamp()-interval '40.4 seconds'`.execute(
+    db,
+  );
+  const response = await request(adminPath, admin.token);
+  expect(response.status).toBe(200);
+  expect(await response.json()).toMatchObject({
+    items: [{ order_id: id, code: 'MOVEMENT_STALLED', observed_seconds: 40 }],
+  });
+  expect((await ask(id, customer)).delay.code).toBe('MOVEMENT_STALLED');
+});
+
 it('bounds the admin scan and the offer history, with two SQL statements regardless of tool count', async () => {
   const { customer, rider, store } = await fixture();
   const admin = await adminActor();
