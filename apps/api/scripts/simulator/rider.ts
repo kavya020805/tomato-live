@@ -183,6 +183,7 @@ export class Rider {
       pickup: record.pickup,
       delivery: spec.delivery,
       onboard: false,
+      acceptedAt: at,
       record,
     });
     this.world.advance(record, 'assigned', at, this.actor.alias);
@@ -255,7 +256,7 @@ export class Rider {
   }
 
   private async drive() {
-    const { clock, config } = this.world;
+    const { clock, config, metrics } = this.world;
     for (;;) {
       if (!this.work.size) {
         // An idle rider waits for a moment, then returns to its own area.
@@ -279,7 +280,18 @@ export class Rider {
       // An acceptance during the read can have replaced this guidance.
       if (revision !== this.revision || !this.work.size) continue;
       const tasks = [...this.work.values()];
-      const stop = chooseStop(this.position, tasks, route.next_stop);
+      const stop = chooseStop(this.position, tasks, route.next_stop, {
+        now: clock.now(),
+        timeScale: config.timeScale,
+        overdueSeconds: config.overdueSeconds,
+      });
+      if (!route.next_stop && tasks.length > 1) {
+        metrics.count('stops.independent');
+        // Shows how often the age rule replaced the nearest stop.
+        const nearest = chooseStop(this.position, tasks, null);
+        if (nearest.order_id !== stop.order_id)
+          metrics.count('stops.protected');
+      }
       // New work can change the best next stop, so plan again from here.
       if (!(await this.travel(stop, 'delivery'))) continue;
       await this.publish();

@@ -38,6 +38,8 @@ export interface SimulatorConfig {
   pollMs: number;
   /** Modelled seconds per wall-clock second, for travel, service and cooking. */
   timeScale: number;
+  /** Modelled seconds before newer collections may no longer go first. */
+  overdueSeconds: number;
   concurrency: number;
   maxRuntimeSeconds: number;
   adminSeconds: number;
@@ -59,6 +61,7 @@ const base = {
   gpsSeconds: 5,
   pollMs: 2000,
   timeScale: 4,
+  overdueSeconds: 600,
   concurrency: 32,
   adminSeconds: 5,
   tracking: true,
@@ -145,6 +148,7 @@ const ranges = {
   gpsSeconds: [2, 30],
   pollMs: [500, 10000],
   timeScale: [1, 20],
+  overdueSeconds: [0, 7200],
   concurrency: [1, 64],
   maxRuntimeSeconds: [10, 7200],
   adminSeconds: [2, 60],
@@ -209,6 +213,7 @@ const options = {
   'gps-seconds': { type: 'string' },
   'poll-ms': { type: 'string' },
   'time-scale': { type: 'string' },
+  'overdue-seconds': { type: 'string' },
   concurrency: { type: 'string' },
   'max-runtime': { type: 'string' },
   'admin-seconds': { type: 'string' },
@@ -232,6 +237,7 @@ export const usage = `Usage: pnpm simulator --profile <${Object.keys(profiles).j
   --arrival <${arrivals.join('|')}>   --arrival-seconds <n>
   --preparation <${preparations.join('|')}>
   --gps-seconds <n>  --poll-ms <n>  --time-scale <n>  --concurrency <n>
+  --overdue-seconds <n>      Modelled age that stops newer collections (0 = off)
   --max-runtime <seconds>    Stop and report after this long
   --no-tracking              Skip customer SSE streams
   --support                  Ask support questions using offline fixtures
@@ -293,6 +299,7 @@ export function parseCommand(argv: string[]): Command {
     gpsSeconds: number(values['gps-seconds'], defaults.gpsSeconds),
     pollMs: number(values['poll-ms'], defaults.pollMs),
     timeScale: number(values['time-scale'], defaults.timeScale),
+    overdueSeconds: number(values['overdue-seconds'], defaults.overdueSeconds),
     concurrency: number(values.concurrency, defaults.concurrency),
     maxRuntimeSeconds: number(
       values['max-runtime'],
@@ -344,6 +351,7 @@ export function reproduction(config: SimulatorConfig) {
     ['gps-seconds', 'gpsSeconds'],
     ['poll-ms', 'pollMs'],
     ['time-scale', 'timeScale'],
+    ['overdue-seconds', 'overdueSeconds'],
     ['concurrency', 'concurrency'],
     ['max-runtime', 'maxRuntimeSeconds'],
     ['admin-seconds', 'adminSeconds'],

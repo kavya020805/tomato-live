@@ -438,6 +438,7 @@ describe('rider movement', () => {
     onboard,
     pickup: offset(near, 100 * (index + 1), 0),
     delivery: offset(near, 10, 0),
+    acceptedAt: 0,
   });
 
   it('collects before it delivers, then prefers the nearest legal stop', () => {
@@ -469,6 +470,41 @@ describe('rider movement', () => {
     expect(() => chooseStop(near, [a], guided)).toThrow(/illegal/);
     b.onboard = true;
     expect(() => chooseStop(near, [a, b], guided)).toThrow(/illegal/);
+  });
+
+  it('lets newer work go first only while older work is inside the limit', () => {
+    // The newer order is 100 m away, the older one 200 m.
+    const older = { ...task('older', 1), acceptedAt: 0 };
+    const newer = { ...task('newer', 0), acceptedAt: 50_000 };
+    const choose = (now: number, overdueSeconds = 600, timeScale = 4) =>
+      chooseStop(near, [newer, older], null, {
+        now,
+        timeScale,
+        overdueSeconds,
+      }).order_id;
+    // Collecting the newer order takes 27 + 45 modelled seconds.
+    expect(choose(131_000)).toBe('newer');
+    expect(choose(133_000)).toBe('older');
+    // The limit counts modelled seconds, so it scales with travel.
+    expect(choose(133_000, 600, 1)).toBe('newer');
+    expect(choose(1e9, 0)).toBe('newer');
+    // Food on board may always be delivered, whatever is waiting.
+    newer.onboard = true;
+    expect(choose(1e9)).toBe('newer');
+    // Confirmed batch guidance is followed unchanged.
+    newer.onboard = false;
+    const guided = {
+      ...newer.pickup,
+      order_id: 'newer',
+      type: 'PICKUP' as const,
+    };
+    expect(
+      chooseStop(near, [older, newer], guided, {
+        now: 1e9,
+        timeScale: 4,
+        overdueSeconds: 600,
+      }),
+    ).toBe(guided);
   });
 
   it('interpolates travel and scales only its modelled duration', () => {

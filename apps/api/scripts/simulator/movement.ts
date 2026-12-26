@@ -12,6 +12,16 @@ export interface Task {
   pickup: Point;
   delivery: Point;
   onboard: boolean;
+  /** Run-clock milliseconds of the confirmed acceptance. */
+  acceptedAt: number;
+}
+
+/** Everything the age rule needs. Ages are modelled seconds, like travel. */
+export interface Fairness {
+  now: number;
+  timeScale: number;
+  /** Zero turns the rule off and restores plain nearest-stop behaviour. */
+  overdueSeconds: number;
 }
 
 /** The only legal next stop for one order. Pickup always precedes delivery. */
@@ -23,14 +33,23 @@ export function legalStop(task: Task): Stop {
   };
 }
 
+const travelSeconds = (distance: number) =>
+  (distance * etaConfig.detourFactor) / etaConfig.defaultSpeedMps;
+
 /**
  * Follow confirmed guidance when it exists. Otherwise take the nearest legal
  * stop, which already includes sensible early drops and shared collections.
+ *
+ * One exception keeps closer new work from overtaking forever. A rider may
+ * collect a newer order only if every order accepted earlier would still be
+ * inside the limit once that collection is done. Food already on board can
+ * always be delivered, and the oldest order can always be served.
  */
 export function chooseStop(
   position: Point,
   tasks: Task[],
   guided: Stop | null,
+  fairness?: Fairness,
 ): Stop {
   if (guided) {
     const task = tasks.find((item) => item.id === guided.order_id);
@@ -38,13 +57,23 @@ export function chooseStop(
       throw new Error('Route guidance names an illegal stop');
     return guided;
   }
-  const [stop] = tasks
-    .map((task) => ({ task, stop: legalStop(task) }))
-    .sort(
-      (a, b) =>
-        meters(position, a.stop) - meters(position, b.stop) ||
-        a.task.index - b.task.index,
+  const overtakes = (task: Task, distance: number) => {
+    if (!fairness?.overdueSeconds || task.onboard) return false;
+    const { now, timeScale, overdueSeconds } = fairness;
+    const detour = travelSeconds(distance) + etaConfig.collectionSeconds;
+    return tasks.some(
+      (older) =>
+        older.acceptedAt < task.acceptedAt &&
+        ((now - older.acceptedAt) / 1000) * timeScale + detour > overdueSeconds,
     );
+  };
+  const [stop] = tasks
+    .map((task) => {
+      const stop = legalStop(task);
+      return { task, stop, distance: meters(position, stop) };
+    })
+    .filter(({ task, distance }) => !overtakes(task, distance))
+    .sort((a, b) => a.distance - b.distance || a.task.index - b.task.index);
   if (!stop) throw new Error('No legal stop remains');
   return stop.stop;
 }
@@ -73,11 +102,7 @@ export function createLeg(
     to,
     startedAt,
     meters: distance,
-    durationMs:
-      ((distance * etaConfig.detourFactor) /
-        etaConfig.defaultSpeedMps /
-        timeScale) *
-      1000,
+    durationMs: (travelSeconds(distance) / timeScale) * 1000,
   };
 }
 
