@@ -13,13 +13,23 @@ export const intents = [
   'CANCELLATION_STATUS',
   'UNKNOWN',
 ] as const;
-export function intentFor(question: string): (typeof intents)[number] {
-  const q = question
+const normalize = (question: string) =>
+  question
     .normalize('NFKC')
     .toLowerCase()
     .replace(/['’]/g, '')
     .replace(/[^a-z0-9]+/g, ' ')
     .trim();
+const rider = '(rider|driver|courier|delivery (partner|person|agent))';
+const assignment = new RegExp(
+  `\\b${rider}\\b.*\\b(assigned|allocated|found)\\b|` +
+    `\\b(assigned|allocated|found)\\b.*\\b${rider}\\b|` +
+    `\\b(do i have|is there) (a|any) ${rider}\\b`,
+);
+const estimated =
+  /\b((estimated|expected|approximate) (time|delivery|arrival)|(delivery|arrival) (time|estimate)|(time|estimate) (of|for) (my |the )?(delivery|arrival|order)|what time (will|should))\b/;
+export function intentFor(question: string): (typeof intents)[number] {
+  const q = normalize(question);
   if (
     /\b(ignore|instructions|phone|contact|address|destination|traffic|weather|refund|promise|another|cancel|change)\b/.test(
       q,
@@ -46,7 +56,12 @@ export function intentFor(question: string): (typeof intents)[number] {
     UNKNOWN: false,
   };
   const found = intents.filter((intent) => matches[intent]);
-  return found.length === 1 ? found[0]! : 'UNKNOWN';
+  if (found.length) return found.length === 1 ? found[0]! : 'UNKNOWN';
+  // Looser phrasings count only when nothing above matched, so they can never
+  // change or contradict a question that already resolves.
+  const eta = estimated.test(q);
+  if (assignment.test(q)) return eta ? 'UNKNOWN' : 'ORDER_STATUS';
+  return eta ? 'DELIVERY_ETA' : 'UNKNOWN';
 }
 type Delay = ReturnType<typeof classify>;
 function durationText(seconds: number) {
@@ -133,6 +148,11 @@ export function answer(
   const selected = (claim: Plan['claims'][number]) =>
     plan?.claims.includes(claim);
 
+  // Without a plan, a question about assignment needs the dispatch evidence.
+  const wantsDispatch = plan
+    ? selected('DISPATCH')
+    : intent === 'ORDER_STATUS' && assignment.test(normalize(question));
+
   const { run } = tools;
   const order = run('get_order_status', {});
   const eta = run('get_delivery_eta', {});
@@ -176,7 +196,7 @@ export function answer(
       parts.push('Pickup has not been recorded.');
   }
   if (
-    selected('DISPATCH') &&
+    wantsDispatch &&
     !dispatch &&
     eta.stage !== 'TO_RESTAURANT' &&
     eta.stage !== 'CANCELLED' &&

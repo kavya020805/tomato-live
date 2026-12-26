@@ -19,6 +19,23 @@ it.each([
   ['Why was it cancelled?', 'CANCELLATION_STATUS'],
   ['Is it paid or delivered?', 'UNKNOWN'],
   ['Hello', 'UNKNOWN'],
+  ['What is the estimated delivery time?', 'DELIVERY_ETA'],
+  ['  WHAT’S the Estimated   delivery-time ', 'DELIVERY_ETA'],
+  ['Expected arrival?', 'DELIVERY_ETA'],
+  ['What time will my food get here?', 'DELIVERY_ETA'],
+  ['Has a rider been assigned?', 'ORDER_STATUS'],
+  ['HAS A RIDER BEEN ASSIGNED', 'ORDER_STATUS'],
+  ['Have you found a driver yet?', 'ORDER_STATUS'],
+  ['Is there a delivery partner for my order?', 'ORDER_STATUS'],
+  // Questions that already resolved keep their meaning.
+  ["Why hasn't a rider been assigned?", 'DELAY_REASON'],
+  ['When will a rider be assigned?', 'DELIVERY_ETA'],
+  ['What time was it delivered?', 'DELIVERY_COMPLETE'],
+  // Requests for action, private details or two answers stay unsupported.
+  ['Assign a rider to my order', 'UNKNOWN'],
+  ['Has another rider been assigned?', 'UNKNOWN'],
+  ['What is the phone number of the assigned rider?', 'UNKNOWN'],
+  ['Is a rider assigned and what is the delivery time?', 'UNKNOWN'],
 ])('resolves %s', (q, intent) => expect(intentFor(q!)).toBe(intent));
 
 it.each([
@@ -176,3 +193,59 @@ it('does not infer pickup delay from a direct allowance on a shared route', () =
     classify({ ...evidence, eta: { ...evidence.eta, shared_delivery: true } }),
   ).toMatchObject({ code: 'UNKNOWN', is_delayed: null });
 });
+
+it.each([
+  ['ACCEPTED', {}, 'No rider is assigned.', true],
+  ['READY', {}, 'We are looking for a rider.', true],
+  ['READY', { assigned: true }, 'A rider is assigned', false],
+  ['PICKED_UP', { assigned: true }, 'Your rider has collected', true],
+] as const)(
+  'answers assignment from evidence at %s with %o',
+  (status, options, text, dispatch) => {
+    const result = answer(
+      'Has a rider been assigned?',
+      bindTools(facts(status, 30, options)),
+    );
+    expect(result).toMatchObject({
+      intent: 'ORDER_STATUS',
+      mode: 'DETERMINISTIC',
+    });
+    expect(result.answer).toContain(text);
+    expect(result.answer).not.toContain('I can only confirm');
+    expect(result.tools_used.includes('get_dispatch_history')).toBe(dispatch);
+  },
+);
+
+it('answers an estimate question with a range, or says that none exists', () => {
+  const question = 'What is the estimated delivery time?';
+  const ask = (...args: Parameters<typeof facts>) =>
+    answer(question, bindTools(facts(...args)));
+  expect(ask('PICKED_UP', 30, { assigned: true }).answer).toMatch(
+    /Estimated arrival in (up to )?\d+( to \d+)? minutes?\./,
+  );
+  // READY for longer than the dispatch deadline has no estimate.
+  expect(ask('READY', 200)).toMatchObject({
+    intent: 'DELIVERY_ETA',
+    eta: { method: 'UNAVAILABLE' },
+  });
+  expect(ask('READY', 200).answer).toContain(
+    'An arrival estimate is unavailable.',
+  );
+});
+
+it.each(['DELIVERED', 'CANCELLED'] as const)(
+  'gives only the recorded outcome of a %s order',
+  (status) => {
+    for (const question of [
+      'What is the estimated delivery time?',
+      'Has a rider been assigned?',
+    ]) {
+      const result = answer(question, bindTools(facts(status, 10)));
+      expect(result.answer).toMatch(
+        status === 'DELIVERED' ? /was delivered/ : /was cancelled/,
+      );
+      expect(result.answer).toContain('Recorded at');
+      expect(result.answer).not.toMatch(/rider|arrival|minutes/i);
+    }
+  },
+);
