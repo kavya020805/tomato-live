@@ -1,5 +1,9 @@
 # AI usage log
 
+## 26 December 2026 — Phase 11B
+
+The owner specified the workloads, fault scenarios, scope and limits. Claude Code traced the long pickup wait in the recorded timeline, wrote the fairness rule, the fault scenarios, the replay format and their tests, and ran every workload against local containers. The first fault trial failed and exposed a defect in the delay review, which has its own fix and regression tests. Support changes used local rules and offline fixtures. No hosted model, provider credits or production access were involved.
+
 ## 25 December 2026 — Phase 11A
 
 The owner specified the scope, safety rules, profiles and required runs. Claude Code designed and implemented the simulator, its tests and documentation, and ran it against local containers. Its own tests exposed a scenario flaw in which no restaurant received both compatible and opposing orders. All actors, coordinates and payments are synthetic. Support questions used local rules and an offline fixture. No hosted model, provider credits or production access were involved.

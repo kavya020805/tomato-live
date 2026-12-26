@@ -1,5 +1,16 @@
 # Project progress
 
+## Phase 11B · 26 December 2026 IST
+
+- [Competition results](docs/COMPETITION_RESULTS.md) at `9040bae` with all features on: **G2 delivered 200 of 200** orders with 100 riders. The competition workload submitted 300 orders in 120 seconds. At exactly 120 seconds 206 were assigned and **six delivered**. The last of 300 deliveries came at **801 seconds**. A separate accelerated run with short synthetic trips delivered 300 in 105 seconds. All 28 violation counters were zero in every run.
+- The 694 second pickup wait of Phase 11A came from the simulated rider's nearest-stop rule. A new [age rule](docs/SIMULATOR.md#pickup-fairness) shortens the slowest deliveries and raises the mean pickup wait. It gives no guaranteed maximum. Production dispatch policy is unchanged.
+- The [fault run](docs/COMPETITION_RESULTS.md#faults) at `1d3892a` passed for ignored offers, GPS silence, an API restart and a worker outage. The first official fault run failed because its own check was stricter than the rotation rule. Both reports are described.
+- The fault trial found that `GET /api/admin/delays` returned 500 for a rider who had stopped moving for a fractional number of seconds. `ae0a3b9` fixes it. **The public release still has this defect, because nothing was deployed.**
+- Local support rules now recognise delivery estimates and assignment questions (`faf3d04`). No hosted model was called.
+- A [recorded replay](docs/replay/demo.json) with a schema and validator is ready for the web client. No frontend code was written.
+- No request reached 500 ms in the official runs. The cause of the slow requests in Phase 11A remains unknown.
+- Node 24.24.0 and pnpm 10.34.10 passed `pnpm check` with **414 unit tests** and the production build, and **269 integration tests** with no skips. Total **683**. The production image and the signed payment smoke passed. The dependency audit found no known vulnerabilities. Redacted Gitleaks scans cover staged and outgoing work. [Hosted CI](https://github.com/kavya020805/tomato-live/actions/workflows/ci.yml) runs on main pushes.
+
 ## Phase 11A · 25 December 2026 IST
 
 - The [competition simulator](docs/SIMULATOR.md) drives seeded customers, restaurants and riders over real HTTP and SSE against two APIs, one worker and PostgreSQL in disposable local containers. It then reconciles the stored history and exits nonzero on any violation. It has no target option and refuses non-loopback addresses. No application source, migration, route or production setting changed. **Nothing was deployed and production was not contacted.**

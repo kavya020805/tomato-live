@@ -1,5 +1,14 @@
 # Technical walkthrough
 
+## Phase 11B competition workloads
+
+1. **Why did one pickup wait 694 seconds?** The simulated rider always chose the nearest stop. After each delivery it accepted another order with a closer kitchen and served that first. The dispatch policy in the application was not involved. The [fairness rule](SIMULATOR.md#pickup-fairness) lets a newer collection go first only while every older order stays inside an age limit.
+2. **Is that a guarantee?** No. It limits which stops can go first. The remaining rides can still be long, so there is no maximum pickup time. Protecting old orders also makes some newer ones wait longer. The [comparison](COMPETITION_RESULTS.md#pickup-fairness) shows both effects.
+3. **What does the 120 second checkpoint show?** Orders arrive on a fixed schedule for 120 seconds, whatever the backend does. The checkpoint counts submitted, assigned and delivered orders separately at that moment. The rest are then delivered, and the drain time is reported on its own.
+4. **Why is there an accelerated run?** At 4x travel, the rides alone take longer than 120 seconds. The [throughput profile](COMPETITION_RESULTS.md#accelerated-run) uses short synthetic trips and 10x travel to put complete lifecycles under load. It says nothing about real delivery times. Offer expiry, GPS freshness and rate limits keep real time.
+5. **How are failures tested?** The [recovery profile](SIMULATOR.md#deliberate-faults) ignores offers, silences a phone, restarts an API and stops the worker while orders are active. Each fault has a check against stored history, and a failed check fails the run.
+6. **Can the web client trust the replay?** The [replay](SIMULATOR.md#frontend-replay) is exported only from a run that passed. It is versioned, labelled as a recorded simulation and validated for order, references, coordinates, final states and credentials.
+
 ## Phase 11A competition simulator
 
 1. **Why use real HTTP instead of inserting orders?** Inserted rows skip authentication, signatures, validation, locks and rate limits, which are the parts under test. The simulator changes orders only through the [public contract](SIMULATOR.md#actors), so a result covers the whole path.

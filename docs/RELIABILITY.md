@@ -65,6 +65,8 @@ Phase 9 adds a separate expiry claim ahead of pressure ranking. The same order a
 
 Phase 10 adds optional [shared request limits](RATE_LIMITING.md). A rejected request changes no business state and reserves no idempotency key. When the allowance cannot be checked, login, provisioning and support return 503 and other routes continue under their own constraints. Tests cover store loss and recovery, API restart, stream reconnection, and cleanup racing with admission.
 
+Phase 11B adds a [recovery workload](SIMULATOR.md#deliberate-faults) with four faults during live deliveries: ignored offers, a silent phone, an API restart with open customer streams and a worker outage with READY orders waiting. The [results](COMPETITION_RESULTS.md#faults) include one failed run and the reason. Database outages remain covered by the recovery run above.
+
 ## Mixed HTTP evidence
 
 Two production APIs with two worker lanes each, PostGIS 3.7 on PostgreSQL 17, 100 online capacity-two riders, ten restaurants and 300 customers. Two separated clusters share demand unevenly (235/65 orders, 70/30 riders). The seed shuffles scenario choices and selects silent riders. Generated IDs, evaluator locations, jitter and interleavings vary. The timer includes provisioning through completion after startup. The 110-second scenario window allows real expiry and offline recovery.

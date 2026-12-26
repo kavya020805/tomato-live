@@ -36,7 +36,7 @@ B2 uses [pressure-aware queue selection](SURGE.md) under shared capacity content
 
 ## Phase 5B delivery verification
 
-M2, M4 and G1 extend through [offer acceptance](API_CONTRACT.md#offer-acceptance), active assignment access, pickup, delivery and pre-pickup cancellation. Verify database deadlines after lock waits, active retries, rollback, restart and independent capacity-two releases across pools. The [focused workload](DISPATCH.md#capacity-reuse-on-22-december-2026) must deliver all 300 orders through 200 slots with zero duplicates, lost orders or residual occupancy. The [G2 simulator](SIMULATOR.md#phase-11a-results) created 300 orders in 60 seconds for 100 moving riders and delivered all of them in 828 seconds. Whether the two minutes cover demand or complete delivery remains an open question.
+M2, M4 and G1 extend through [offer acceptance](API_CONTRACT.md#offer-acceptance), active assignment access, pickup, delivery and pre-pickup cancellation. Verify database deadlines after lock waits, active retries, rollback, restart and independent capacity-two releases across pools. The [focused workload](DISPATCH.md#capacity-reuse-on-22-december-2026) must deliver all 300 orders through 200 slots with zero duplicates, lost orders or residual occupancy. The G2 workload delivered [200 of 200 orders](COMPETITION_RESULTS.md#g2) with 100 riders. The competition workload submitted [300 orders in 120 seconds](COMPETITION_RESULTS.md#300-orders-in-120-seconds), had delivered six by then and delivered the last one after 801 seconds. Whether the two minutes cover demand or complete delivery remains an open question.
 
 ## Phase 5A dispatch verification
 
