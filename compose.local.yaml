@@ -4,7 +4,7 @@
 name: tomato-live-local
 
 x-api: &api
-  image: tomato-live-api:local
+  image: ${LOCAL_IMAGE:-tomato-live-api:local}
   platform: linux/amd64
   environment: &environment
     NODE_ENV: production
@@ -18,7 +18,7 @@ x-api: &api
     BATCHING_ENABLED: 'true'
     SURGE_ENABLED: 'true'
     RATE_LIMIT_ENABLED: 'true'
-    TRUSTED_PROXIES: 172.31.250.0/28
+    TRUSTED_PROXIES: ${LOCAL_SUBNET:-172.31.250.0/28}
   networks: [local]
 
 services:
@@ -75,4 +75,4 @@ services:
 networks:
   local:
     ipam:
-      config: [{ subnet: 172.31.250.0/28 }]
+      config: [{ subnet: '${LOCAL_SUBNET:-172.31.250.0/28}' }]

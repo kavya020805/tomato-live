@@ -20,6 +20,7 @@
     "web:live": "corepack pnpm --filter @tomato-live/web test:live",
     "web:check": "corepack pnpm web:typecheck && corepack pnpm web:test && corepack pnpm web:build",
     "local:up": "node ops/local.ts up",
+    "local:assisted": "node ops/local.ts up --assisted",
     "local:demand": "node ops/local.ts demand",
     "local:down": "node ops/local.ts down",
     "db:migrate": "node --env-file-if-exists=.env apps/api/src/db/migrate.ts",

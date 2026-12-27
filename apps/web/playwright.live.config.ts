@@ -20,9 +20,14 @@ export default defineConfig({
     screenshot: 'only-on-failure',
     launchOptions: { args: ['--enable-unsafe-swiftshader'] },
   },
-  projects: [
-    { name: 'live', testIgnore: /recovery/ },
-    // Restarts the proxy, so nothing else may be running.
-    { name: 'recovery', testMatch: /recovery/, dependencies: ['live'] },
-  ],
+  // `pnpm local:assisted` is another server state, so it has a run of its own:
+  // LIVE_ASSISTED=true pnpm web:live
+  projects:
+    process.env['LIVE_ASSISTED'] === 'true'
+      ? [{ name: 'assisted', testMatch: /assisted/ }]
+      : [
+          { name: 'live', testIgnore: /recovery|assisted/ },
+          // Restarts the proxy, so nothing else may be running.
+          { name: 'recovery', testMatch: /recovery/, dependencies: ['live'] },
+        ],
 });

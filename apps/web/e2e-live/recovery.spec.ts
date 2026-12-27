@@ -22,7 +22,8 @@ test('reconnects after the proxy restarts and misses nothing', async ({
     (sent) =>
       sent.url().endsWith('/track') && Boolean(sent.headers()['last-event-id']),
   );
-  execFileSync('docker', ['restart', '-t', '0', 'tomato-live-local-web-1']);
+  const stack = process.env['COMPOSE_PROJECT_NAME'] ?? 'tomato-live-local';
+  execFileSync('docker', ['restart', '-t', '0', `${stack}-web-1`]);
   await resumed;
   await expect(strip(page, 'Live tracking')).toHaveText('Connected', {
     timeout: 30_000,

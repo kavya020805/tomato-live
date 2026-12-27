@@ -88,6 +88,10 @@ jobs:
           pnpm local:up
       - name: Run browser tests against the real API and worker
         run: pnpm web:live
+      - name: Run the assisted support test with the scripted model
+        run: |
+          pnpm local:assisted --no-build
+          LIVE_ASSISTED=true pnpm web:live
       - name: Show service logs after a failure
         if: failure()
         run: docker logs --tail 200 tomato-live-local-api-1; docker logs --tail 200 tomato-live-local-worker-1
