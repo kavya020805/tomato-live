@@ -6,6 +6,7 @@ import jwt from '@fastify/jwt';
 import rateLimit from '@fastify/rate-limit';
 import { Type } from '@sinclair/typebox';
 import type { AppConfig } from './config.ts';
+import { registerDemo, registerDemoStatus } from './demo/routes.ts';
 import { createDatabase, type AppDatabase } from './db/database.ts';
 import {
   errorResponse,
@@ -131,6 +132,10 @@ export function createApp(
           name: 'Orders',
           description: 'Idempotent order creation and authorized lifecycle',
         },
+        {
+          name: 'Demonstration',
+          description: 'Isolated guided demonstrations',
+        },
         ...(config.enableEvalEndpoints
           ? [
               {
@@ -168,6 +173,8 @@ export function createApp(
     );
     if (config.enableEvalEndpoints)
       registerEvaluationRoute(routes, database.db);
+    registerDemoStatus(routes, config);
+    if (config.demo) registerDemo(routes, database.db, config, config.demo);
     routes.get(
       '/health',
       {

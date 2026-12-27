@@ -96,6 +96,7 @@ describe('Phase 0 routes', () => {
       '/api/admin/surge',
       '/api/auth/login',
       '/api/auth/me',
+      '/api/demo',
       '/api/orders',
       '/api/orders/{id}',
       '/api/orders/{id}/status',

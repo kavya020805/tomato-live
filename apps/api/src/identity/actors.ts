@@ -16,7 +16,11 @@ interface Placement {
   bearingRadians: number;
 }
 
-export type NewActor = { id: string; eval_batch_id: string | null } & (
+export type NewActor = {
+  id: string;
+  eval_batch_id: string | null;
+  demo_session_id?: string;
+} & (
   | { role: 'RIDER'; capacity: number }
   | { role: 'RESTAURANT' | 'CUSTOMER'; placement: Placement }
   | { role: 'ADMIN' }
@@ -45,10 +49,11 @@ export async function insertActors(
   await tx
     .insertInto('actors')
     .values(
-      actors.map(({ id, role, eval_batch_id }) => ({
+      actors.map(({ id, role, eval_batch_id, demo_session_id }) => ({
         id,
         role,
         eval_batch_id,
+        ...(demo_session_id ? { demo_session_id } : {}),
       })),
     )
     .execute();

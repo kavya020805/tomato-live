@@ -5,13 +5,13 @@ import type { DatabaseTables } from '../db/database.ts';
 import { authenticate, requireRoles, unauthorized } from '../identity/auth.ts';
 import { errorResponse, sendError } from '../http-errors.ts';
 import { etaSchema } from '../eta/schema.ts';
-import { etaStages } from '../eta/estimate.ts';
 import { orderStatuses } from '../orders/model.ts';
-import { supportQuery, windowSize, terminal } from '../tracking/state.ts';
+import { supportQuery } from '../tracking/state.ts';
 import { limited, undecided } from '../rate-limit/schema.ts';
 import type { createInference } from './inference.ts';
 import { evidence } from './evidence.ts';
-import { classify, codes } from './delay.ts';
+import { codes } from './delay.ts';
+import { delayFilters, delayPage, delayPageSchema } from './delays.ts';
 import { answer, intents } from './answer.ts';
 import { bindTools, definitions } from './tools.ts';
 
@@ -57,36 +57,6 @@ const response = Type.Object({
   tools_used: Type.Array(choices(definitions.map((t) => t.name))),
   as_of: Type.String({ format: 'date-time' }),
 });
-const filters = Type.Object(
-  {
-    after: Type.Optional(uuid),
-    limit: Type.Optional(Type.String({ pattern: '^([1-9]|[1-4][0-9]|50)$' })),
-    stage: Type.Optional(choices(etaStages)),
-    code: Type.Optional(choices(codes)),
-    scope: Type.Optional(choices(['active', 'terminal'])),
-  },
-  closed,
-);
-const duration = Type.Union([Type.Integer(), Type.Null()]);
-const operation = Type.Object({
-  ...identity,
-  ...delay,
-  stage: choices(etaStages),
-  observed_seconds: duration,
-  threshold_seconds: duration,
-  quality: Type.String(),
-  action: Type.String(),
-  eta_available: Type.Boolean(),
-});
-const page = Type.Object({
-  items: Type.Array(operation),
-  page_counts: Type.Array(
-    Type.Object({ code: choices(codes), count: Type.Integer() }),
-  ),
-  next_after: Type.Union([uuid, Type.Null()]),
-  as_of: Type.Union([Type.String(), Type.Null()]),
-});
-
 export function registerSupport(
   app: FastifyInstance,
   db: Kysely<DatabaseTables>,
@@ -169,52 +139,17 @@ export function registerSupport(
       return response;
     },
   );
-  app.get<{ Querystring: Static<typeof filters> }>(
+  app.get<{ Querystring: Static<typeof delayFilters> }>(
     '/api/admin/delays',
     {
       onRequest: [auth, app.limits.guard('admin'), requireRoles('ADMIN')],
       schema: {
         ...common,
         summary: 'Review delay evidence in bounded UUID windows',
-        querystring: filters,
-        response: { ...errors, 200: page },
+        querystring: delayFilters,
+        response: { ...errors, 200: delayPageSchema },
       },
     },
-    async (req) => {
-      const q = req.query;
-      const { rows } = await supportQuery(
-        q.after ? { after: q.after } : {},
-      ).execute(db);
-      const items = [];
-      let examined = 0;
-      for (const row of rows.slice(0, windowSize)) {
-        examined++;
-        const facts = evidence(row);
-        const reason = classify(facts);
-        const { status, order_id } = facts.order;
-        if (
-          (q.code && q.code !== reason.code) ||
-          (q.stage && q.stage !== reason.stage) ||
-          (q.scope && q.scope !== (terminal(status) ? 'terminal' : 'active'))
-        )
-          continue;
-        items.push({
-          order_id,
-          status,
-          ...reason,
-          eta_available: facts.eta.method === 'GEOGRAPHIC_ESTIMATE',
-        });
-        if (items.length === Number(q.limit ?? 20)) break;
-      }
-      return {
-        items,
-        page_counts: Array.from(
-          Map.groupBy(items, (item) => item.code),
-          ([code, rows]) => ({ code, count: rows.length }),
-        ),
-        next_after: examined < rows.length ? rows[examined - 1]!.id : null,
-        as_of: rows[0]?.state?.server_time ?? null,
-      };
-    },
+    async (req) => delayPage(db, req.query),
   );
 }

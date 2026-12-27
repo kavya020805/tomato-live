@@ -26,6 +26,8 @@ export const policies = {
   tracking: { ...actor, perMinute: 20, burst: 20 },
   support: { ...actor, perMinute: 10, burst: 10, unavailable: 'refuse' },
   admin: { ...actor, perMinute: 60, burst: 60 },
+  demo_create: { perMinute: 6, burst: 6, subject: 'ip', unavailable: 'refuse' },
+  demo_action: { ...actor, perMinute: 60, burst: 30, unavailable: 'refuse' },
 } as const satisfies Record<string, Settings>;
 export type PolicyName = keyof typeof policies;
 export type Limit = Pick<Settings, 'perMinute' | 'burst'>;

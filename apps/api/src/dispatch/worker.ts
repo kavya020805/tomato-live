@@ -5,7 +5,10 @@ import type { AppConfig } from '../config.ts';
 import type { DatabaseTables } from '../db/database.ts';
 import { readPressure } from '../surge/evidence.ts';
 import { fresh, type Snapshot } from '../surge/policy.ts';
+import { closeExpiredSessions } from '../demo/service.ts';
 import { processOne } from './process.ts';
+
+const demoSweepMs = 15_000;
 
 export function startWorker(
   db: Kysely<DatabaseTables>,
@@ -48,6 +51,21 @@ export function startWorker(
       });
     }
   }
+  // Runs whether or not new sessions are allowed, so switching the feature off
+  // never leaves an abandoned order in the queue.
+  async function sweepDemos() {
+    while (!signal.aborted) {
+      try {
+        const closed = await closeExpiredSessions(db);
+        if (closed) log.info({ demo: { closed } }, 'Demo sessions closed');
+      } catch (err) {
+        log.warn({ err }, 'Demo session cleanup failed');
+      }
+      await wait(demoSweepMs, undefined, { signal }).catch((error: unknown) => {
+        if (!signal.aborted) throw error;
+      });
+    }
+  }
   async function run(lane: number) {
     let delay = pollMs;
     while (!signal.aborted) {
@@ -80,6 +98,7 @@ export function startWorker(
   }
   log.info({ concurrency, pollMs, radius }, 'Dispatch worker started');
   const lanes = Array.from({ length: concurrency }, (_, i) => run(i));
+  lanes.push(sweepDemos());
   if (config.surge) lanes.push(refresh(config.surge.refreshMs));
   return {
     async stop() {

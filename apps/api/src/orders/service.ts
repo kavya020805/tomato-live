@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { sql, type Kysely, type Selectable, type Transaction } from 'kysely';
 import type { DatabaseTables } from '../db/database.ts';
+import { maxOrdersPerSession } from '../demo/model.ts';
 import { cancelOffers } from '../dispatch/process.ts';
 import { geography } from '../identity/actors.ts';
 import type { Actor } from '../identity/model.ts';
@@ -75,6 +76,26 @@ function creationResponse(
   );
 }
 
+// A demonstration customer can only order inside an open session, and only a
+// few times. The row lock serializes the count with session cleanup.
+async function admitDemoOrder(
+  tx: Transaction<DatabaseTables>,
+  session: string,
+  customerId: string,
+) {
+  const open = await sql`
+    SELECT FROM demo_sessions WHERE id = ${session} AND closed_at IS NULL
+      AND expires_at > statement_timestamp() FOR UPDATE`.execute(tx);
+  if (!open.rows.length) throw new OrderError('FORBIDDEN');
+  // This order already holds its key, and customers have no other index.
+  const { placed } = await tx
+    .selectFrom('order_creation_keys')
+    .select(sql<number>`count(*)::int`.as('placed'))
+    .where('customer_id', '=', customerId)
+    .executeTakeFirstOrThrow();
+  if (placed > maxOrdersPerSession) throw new OrderError('DEMO_ORDER_LIMIT');
+}
+
 async function locations(
   tx: Transaction<DatabaseTables>,
   customerId: string,
@@ -83,19 +104,25 @@ async function locations(
   const restaurant = await tx
     .selectFrom('restaurant_profiles as profile')
     .innerJoin('actors as actor', 'actor.id', 'profile.actor_id')
-    .select('profile.pickup_location')
+    .select(['profile.pickup_location', 'actor.demo_session_id'])
     .where('profile.actor_id', '=', input.restaurant_id)
     .where('actor.active', '=', true)
     .executeTakeFirst();
   if (!restaurant) throw new OrderError('RESTAURANT_NOT_FOUND');
 
   const customer = await tx
-    .selectFrom('customer_profiles')
-    .select('default_delivery_location')
-    .where('actor_id', '=', customerId)
+    .selectFrom('customer_profiles as profile')
+    .innerJoin('actors as actor', 'actor.id', 'profile.actor_id')
+    .select(['profile.default_delivery_location', 'actor.demo_session_id'])
+    .where('profile.actor_id', '=', customerId)
     .executeTakeFirst();
   if (!customer)
     throw new OrderError('VALIDATION_ERROR', 'A customer profile is required.');
+  // Demonstrations and everyone else cannot see each other's restaurants.
+  const session = customer.demo_session_id;
+  if (restaurant.demo_session_id !== session)
+    throw new OrderError('RESTAURANT_NOT_FOUND');
+  if (session) await admitDemoOrder(tx, session, customerId);
   const delivery = input.delivery_location
     ? geography(input.delivery_location)
     : customer.default_delivery_location;

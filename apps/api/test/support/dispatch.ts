@@ -78,3 +78,18 @@ export async function readyOrders(db: Db, count = 1) {
     return ids.sort();
   });
 }
+
+// Upgrade fixtures start on an older schema, which this revision of dispatch
+// no longer supports. Reserve every request for the only rider instead.
+export async function reserveDirectly(db: Db) {
+  await sql`INSERT INTO dispatch_offers
+      (order_id,rider_id,attempt,slot,slot_limit,state,created_at,expires_at)
+    SELECT q.order_id,p.actor_id,1,q.n,p.capacity,'PENDING',
+      q.at,q.at+interval '30 seconds'
+    FROM (
+      SELECT order_id,n,statement_timestamp()+interval '1 millisecond'*(n-10) AS at FROM (
+        SELECT order_id,row_number() OVER (ORDER BY order_id)::int AS n FROM dispatch_requests
+      ) numbered
+    ) q
+    CROSS JOIN rider_profiles p`.execute(db);
+}

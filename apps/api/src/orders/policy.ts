@@ -13,6 +13,7 @@ const errors = {
   PAYMENT_REQUIRED: [409, 'Successful payment is required.'],
   INVALID_ORDER_TRANSITION: [409, 'The requested order transition is invalid.'],
   ORDER_ALREADY_TERMINAL: [409, 'The order is already terminal.'],
+  DEMO_ORDER_LIMIT: [409, 'This demonstration has reached its order limit.'],
   VALIDATION_ERROR: [400, 'The request is invalid.'],
 } as const;
 

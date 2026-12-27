@@ -21,7 +21,11 @@ import { processOne } from '../../src/dispatch/process.ts';
 import { issueToken } from '../../src/identity/auth.ts';
 import { createLogger } from '../../src/logger.ts';
 import { testEnv } from '../support/config.ts';
-import { readyOrders, seedDispatch } from '../support/dispatch.ts';
+import {
+  readyOrders,
+  reserveDirectly,
+  seedDispatch,
+} from '../support/dispatch.ts';
 import { postgisImage } from './postgis-image.ts';
 
 let pg: StartedPostgreSqlContainer,
@@ -50,7 +54,7 @@ beforeAll(async () => {
   ).toBeUndefined();
   await seedDispatch(db, 1);
   await readyOrders(db);
-  expect(await processOne(db, 3000)).toBe('offered');
+  await reserveDirectly(db);
   a = api();
   b = api();
   await Promise.all([a.ready(), b.ready()]);
@@ -63,7 +67,7 @@ beforeAll(async () => {
   expect((await status(old, 'PICKED_UP')).statusCode).toBe(200);
   expect((await status(old, 'DELIVERED')).statusCode).toBe(200);
   await sql`TRUNCATE actors CASCADE`.execute(db);
-  const { first, customer } = await pair();
+  const { first, customer } = await pair(true);
   const saved = await routes();
   expect((await migrateToLatest(db)).results).toEqual([
     {
@@ -72,6 +76,7 @@ beforeAll(async () => {
       status: 'Success',
     },
     { migrationName: '0012_rate_limits', direction: 'Up', status: 'Success' },
+    { migrationName: '0013_demo_sessions', direction: 'Up', status: 'Success' },
   ]);
   expect(await migrateToLatest(db)).toEqual({ results: [] });
   expect(await routes()).toEqual(saved);
@@ -132,15 +137,16 @@ const status = (o: Offer, target: string, app = b, admin?: string) =>
     payload: { status: target, ...(admin ? { reason: 'Closed' } : {}) },
   });
 const tick = (pool = db) => processOne(pool, 3000, defaults);
-async function setup(capacity = 2, count = 2, riders = 1) {
+async function setup(capacity = 2, count = 2, riders = 1, direct = false) {
   const people = await seedDispatch(db, riders, capacity);
   await readyOrders(db, count);
-  for (let i = 0; i < count; i++) expect(await tick()).toBe('offered');
+  if (direct) await reserveDirectly(db);
+  else for (let i = 0; i < count; i++) expect(await tick()).toBe('offered');
   const rows = await offers();
   return { ...people, first: rows[0]!, second: rows[1]!, rows };
 }
-async function pair() {
-  const setupResult = await setup();
+async function pair(direct = false) {
+  const setupResult = await setup(2, 2, 1, direct);
   expect((await accept(setupResult.first)).statusCode).toBe(200);
   expect((await accept(setupResult.second, b)).statusCode).toBe(200);
   expect(await routes()).toHaveLength(1);

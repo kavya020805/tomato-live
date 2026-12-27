@@ -74,6 +74,7 @@ beforeAll(async () => {
   const [ready] = await readyOrders(db);
   expect((await migrateToLatest(db)).results).toEqual([
     { migrationName: '0012_rate_limits', direction: 'Up', status: 'Success' },
+    { migrationName: '0013_demo_sessions', direction: 'Up', status: 'Success' },
   ]);
   expect(await migrateToLatest(db)).toEqual({ results: [] });
   expect(await processOne(db, 3000)).toBe('offered');
@@ -764,7 +765,7 @@ it('documents the rejection on every limited route', async () => {
       Record<string, { responses: Record<string, { headers?: object }> }>
     >;
   };
-  const open = ['/api/payments/webhook', '/health', '/ready'];
+  const open = ['/api/demo', '/api/payments/webhook', '/health', '/ready'];
   for (const [path, methods] of Object.entries(paths))
     for (const { responses } of Object.values(methods))
       if (open.includes(path)) expect(responses[429]).toBeUndefined();

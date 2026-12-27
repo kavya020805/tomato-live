@@ -64,7 +64,7 @@ type CustomerOrderFields = Pick<
   'id' | 'total' | 'currency' | 'restaurant_id' | 'refund_required' | 'items'
 > & { created_at: Date; updated_at: Date };
 
-type AdminWindow = { after?: string };
+type AdminWindow = { after?: string; session?: string };
 export const windowSize = 100;
 export const offerLimit = 100;
 interface SupportFields {
@@ -91,9 +91,16 @@ function stateQuery<T = unknown>(
       WITH ORDINALITY AS requested(order_id, actor_id, position)
     LEFT JOIN actors customer ON customer.id = requested.actor_id AND customer.active AND customer.role = 'CUSTOMER'
     LEFT JOIN orders o ON o.id = requested.order_id AND o.customer_id = customer.id`
-    : sql`FROM (SELECT * FROM orders
-        ${keys.after ? sql`WHERE id > ${keys.after}::uuid` : sql``}
-        ORDER BY id LIMIT ${windowSize + 1}) o`;
+    : sql`FROM (SELECT o.* FROM orders o
+        WHERE ${
+          // Operational evidence never mixes demonstrations with real orders.
+          keys.session
+            ? sql`o.id IN (SELECT k.order_id FROM order_creation_keys k
+                JOIN actors c ON c.id = k.customer_id WHERE c.demo_session_id = ${keys.session}::uuid)`
+            : sql`(SELECT c.demo_session_id FROM actors c WHERE c.id = o.customer_id) IS NULL`
+        }
+        ${keys.after ? sql`AND o.id > ${keys.after}::uuid` : sql``}
+        ORDER BY o.id LIMIT ${windowSize + 1}) o`;
   // One MVCC snapshot for authorization, assignment, history and position.
   // Join even pending orders, but only join a rider through an active offer.
   return sql<

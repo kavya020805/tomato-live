@@ -7,6 +7,7 @@ const { DATABASE_URL } = testEnv;
 describe('loadConfig', () => {
   it('uses safe local defaults and allows deployment overrides', () => {
     expect(loadConfig(testEnv)).toEqual({
+      demo: null,
       supportAI: { state: 'disabled' },
       dispatch: {
         surge: null,
@@ -76,6 +77,21 @@ describe('loadConfig', () => {
     ] as const)
       expect(() => loadConfig({ ...testEnv, [key]: value })).toThrow(
         ConfigError,
+      );
+  });
+
+  it('keeps demonstrations off unless enabled within their limits', () => {
+    expect(loadConfig({ ...testEnv, DEMO_ENABLED: 'true' }).demo).toEqual({
+      seconds: 1800,
+      maxSessions: 20,
+    });
+    for (const [key, value] of [
+      ['DEMO_ENABLED', 'yes'],
+      ['DEMO_SESSION_SECONDS', '3601'],
+      ['DEMO_MAX_SESSIONS', '0'],
+    ] as const)
+      expect(() => loadConfig({ ...testEnv, [key]: value })).toThrow(
+        new RegExp(`^${key} must`),
       );
   });
 

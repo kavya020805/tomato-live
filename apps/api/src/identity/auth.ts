@@ -42,9 +42,15 @@ export function jwtOptions(config: AppConfig): FastifyJWTOptions {
   };
 }
 
-export function issueToken(jwt: JWT, actor: { id: string; role: Role }) {
+export function issueToken(
+  jwt: JWT,
+  actor: { id: string; role: Role },
+  lifetimeSeconds?: number,
+) {
   const claims: Claims = { sub: actor.id, role: actor.role };
-  return jwt.sign(claims);
+  return lifetimeSeconds
+    ? jwt.sign(claims, { expiresIn: `${lifetimeSeconds}s` })
+    : jwt.sign(claims);
 }
 
 function validClaims(value: object): value is VerifiedClaims {

@@ -64,7 +64,13 @@ beforeAll(async () => {
   customer = fixture.customers[0];
   restaurant = fixture.restaurants[0];
   expect(fixture.riders).toHaveLength(1);
-  upgradedOrder = await place();
+  // Written directly, because this revision of the API needs the final schema.
+  upgradedOrder = randomUUID();
+  await sql`INSERT INTO orders (id,customer_id,restaurant_id,total,pickup_location,delivery_location)
+    SELECT ${upgradedOrder}::uuid,c.actor_id,r.actor_id,${total}::int,r.pickup_location,c.default_delivery_location
+    FROM customer_profiles c CROSS JOIN restaurant_profiles r`.execute(db);
+  await sql`INSERT INTO order_events (order_id,sequence,status,actor_id,occurred_at)
+    SELECT id,1,status,customer_id,created_at FROM orders`.execute(db);
   const upgrade = await migrateToLatest(db);
   expect(upgrade.results).toEqual([
     { migrationName: '0004_payments', direction: 'Up', status: 'Success' },
@@ -84,6 +90,7 @@ beforeAll(async () => {
       status: 'Success',
     },
     { migrationName: '0012_rate_limits', direction: 'Up', status: 'Success' },
+    { migrationName: '0013_demo_sessions', direction: 'Up', status: 'Success' },
   ]);
   expect(upgrade.error).toBeUndefined();
   expect(await migrateToLatest(db)).toEqual({ results: [] });

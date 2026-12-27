@@ -17,6 +17,9 @@ export function candidateQuery(orderId: string, radius: number) {
       ) prior ON true
       WHERE ST_DWithin(l.position, (SELECT pickup_location FROM orders WHERE id = ${orderId}), ${radius}, true)
         AND ${onlineRider}
+        -- A demonstration session only ever sees its own riders and orders.
+        AND (SELECT a.demo_session_id FROM actors a WHERE a.id = l.rider_id) IS NOT DISTINCT FROM
+          (SELECT c.demo_session_id FROM orders o JOIN actors c ON c.id = o.customer_id WHERE o.id = ${orderId})
         AND (prior.attempt IS NULL OR prior.expires_at <= statement_timestamp() - interval '30 seconds')
         AND (SELECT count(*) FROM dispatch_offers d WHERE d.rider_id = l.rider_id AND d.slot_limit IS NOT NULL)
           < (SELECT capacity FROM rider_profiles p WHERE p.actor_id = l.rider_id)

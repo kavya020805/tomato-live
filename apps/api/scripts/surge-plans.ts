@@ -61,7 +61,7 @@ try {
   report.boosted = snapshot.priority.size;
   report.slots = snapshot.unique_available_slots;
   for (const [key, query] of [
-    ['evidence', evidenceQuery],
+    ['evidence', evidenceQuery()],
     ['priority', priorityQuery(snapshot.priority)],
     ['cleanup', cleanupQuery],
     ['rider', candidateQuery(ids[0]!, 3000)],

@@ -17,6 +17,7 @@ export type LogLevel = (typeof logLevels)[number];
 export interface AppConfig {
   supportAI: ReturnType<typeof supportConfig>;
   dispatch: ReturnType<typeof dispatchConfig>;
+  demo: ReturnType<typeof demoConfig>;
   tracking: ReturnType<typeof trackingConfig>;
   rateLimit: ReturnType<typeof rateLimitConfig>;
   trustedProxies: string[];
@@ -107,6 +108,17 @@ function rateLimitConfig(env: NodeJS.ProcessEnv) {
     enabled: flag === 'true',
     cleanupMs: integer(env, 'RATE_LIMIT_CLEANUP_SECONDS', 60, 5, 3600) * 1000,
   };
+}
+
+function demoConfig(env: NodeJS.ProcessEnv) {
+  const flag = env.DEMO_ENABLED ?? 'false';
+  if (flag !== 'true' && flag !== 'false')
+    throw new ConfigError('DEMO_ENABLED must be true or false.');
+  const limits = {
+    seconds: integer(env, 'DEMO_SESSION_SECONDS', 1800, 300, 3600),
+    maxSessions: integer(env, 'DEMO_MAX_SESSIONS', 20, 1, 100),
+  };
+  return flag === 'true' ? limits : null;
 }
 
 function trustedProxies(value = '') {
@@ -279,6 +291,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): AppConfig {
   return {
     supportAI: supportConfig(env),
     dispatch: dispatchConfig(env),
+    demo: demoConfig(env),
     tracking: trackingConfig(env),
     rateLimit: rateLimitConfig(env),
     trustedProxies: trustedProxies(env.TRUSTED_PROXIES),

@@ -23,6 +23,7 @@ export interface IdentityTables {
     active: Generated<boolean>;
     created_at: Generated<Date>;
     eval_batch_id: string | null;
+    demo_session_id: Generated<string | null>;
   };
   rider_profiles: {
     actor_id: string;

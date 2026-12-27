@@ -1,5 +1,6 @@
 import { sql, type Kysely } from 'kysely';
 import type { DatabaseTables } from '../src/db/database.ts';
+import { endedReason } from '../src/demo/model.ts';
 
 interface Snapshot {
   counts: Record<string, number>;
@@ -18,7 +19,7 @@ export async function reconcile(db: Kysely<DatabaseTables>) {
       ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS prior_end
   FROM dispatch_offers d JOIN rider_profiles p ON p.actor_id=d.rider_id
  ), history AS (
-  SELECT e.*,a.role,o.customer_id,o.restaurant_id,
+  SELECT e.*,a.role,a.demo_session_id,o.customer_id,o.restaurant_id,
     lag(e.status) OVER (PARTITION BY order_id ORDER BY sequence) AS prior,
     row_number() OVER (PARTITION BY order_id ORDER BY sequence) AS step
   FROM order_events e JOIN orders o ON o.id=e.order_id JOIN actors a ON a.id=e.actor_id
@@ -68,7 +69,8 @@ export async function reconcile(db: Kysely<DatabaseTables>) {
     WHEN 'READY' THEN prior='ACCEPTED' AND actor_id=restaurant_id
     WHEN 'CANCELLED' THEN (actor_id=customer_id AND prior='PLACED') OR
        (actor_id=restaurant_id AND prior IN ('PLACED','ACCEPTED')) OR
-       (role='ADMIN' AND prior IN ('PLACED','ACCEPTED','READY') AND length(trim(reason))>0)
+       (role='ADMIN' AND prior IN ('PLACED','ACCEPTED','READY') AND length(trim(reason))>0) OR
+       (actor_id=restaurant_id AND demo_session_id IS NOT NULL AND reason=${endedReason})
     ELSE ((status='PICKED_UP' AND prior='READY') OR (status='DELIVERED' AND prior='PICKED_UP'))
        AND EXISTS (SELECT FROM offers d WHERE d.order_id=h.order_id AND d.rider_id=h.actor_id AND d.accepted_at IS NOT NULL)
     END,false)),

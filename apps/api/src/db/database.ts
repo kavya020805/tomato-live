@@ -6,10 +6,12 @@ import type { LocationTables } from '../location/service.ts';
 import type { OrderTables } from '../orders/model.ts';
 import type { PaymentTables } from '../payments/model.ts';
 
+import type { DemoTables } from '../demo/model.ts';
 import type { RouteTables } from '../batching/model.ts';
 import type { RateLimitTables } from '../rate-limit/store.ts';
 
-export type DatabaseTables = RateLimitTables &
+export type DatabaseTables = DemoTables &
+  RateLimitTables &
   RouteTables &
   IdentityTables &
   OrderTables &
