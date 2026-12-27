@@ -11,18 +11,38 @@ export async function acceptOffer(
   policy: Policy | null,
   observe: Observe,
 ) {
-  // Discover the lock key only. Revalidate the exact row after locking its order.
-  const hint = await sql<{ order_id: string }>`
-    SELECT order_id FROM dispatch_offers WHERE offer_id = ${offer} AND rider_id = ${rider}
-  `.execute(db);
-  const id = hint.rows[0]?.order_id;
-  if (!id) return 'missing';
-
   let decision: Record<string, unknown> | undefined;
   const response = await db
     .transaction()
     .setIsolationLevel('read committed')
     .execute(async (tx) => {
+      // Discover the lock key. One snapshot also shows whether this acceptance
+      // is already committed and active. Such a retry changes nothing, so it
+      // returns before the lock queue and gives its connection back early.
+      const hint = await sql<{ order_id: string; held: boolean }>`
+        SELECT d.order_id,
+          (d.state = 'ACCEPTED' AND d.slot_limit = p.capacity
+            AND a.active AND a.role = 'RIDER'
+            AND o.payment_status = 'SUCCEEDED' AND o.status IN ('READY', 'PICKED_UP')
+            AND q.assigned_at IS NOT NULL AND q.invalidated_at IS NULL
+            AND q.ready_sequence + (o.status = 'PICKED_UP')::int = o.version) IS TRUE AS held
+        FROM dispatch_offers d
+        JOIN orders o ON o.id = d.order_id
+        JOIN dispatch_requests q ON q.order_id = d.order_id
+        JOIN rider_profiles p ON p.actor_id = d.rider_id
+        JOIN actors a ON a.id = d.rider_id
+        WHERE d.offer_id = ${offer} AND d.rider_id = ${rider}
+      `.execute(tx);
+      const id = hint.rows[0]?.order_id;
+      if (!id) return 'missing';
+      const result = {
+        offer_id: offer,
+        order_id: id,
+        rider_id: rider,
+        status: 'ACCEPTED' as const,
+      };
+      if (hint.rows[0]!.held) return result;
+      // Revalidate everything after locking the order.
       const order = await tx
         .selectFrom('orders')
         .select(['status', 'version', 'payment_status'])
@@ -74,12 +94,7 @@ export async function acceptOffer(
         AND order_id = ${id} AND slot_limit = ${profile.capacity} FOR UPDATE
     `.execute(tx);
       const state = locked.rows[0]?.state;
-      const result = {
-        offer_id: offer,
-        order_id: id,
-        rider_id: rider,
-        status: 'ACCEPTED' as const,
-      };
+      // The first acceptance can commit while this request waits for the order.
       if (state === 'ACCEPTED' && job.assigned_at) return result;
       if (state !== 'PENDING' || job.assigned_at || order.status !== 'READY')
         return 'conflict';

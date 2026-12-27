@@ -396,6 +396,39 @@ it('serializes 100 accepts and worker claims across pools without changing the R
   expect(await tick()).toBe('idle');
 });
 
+it('answers retries of a committed acceptance without waiting for the order', async () => {
+  const { o, rows } = await setup(2, 2);
+  const pending = rows[1]!;
+  expect((await accept(o)).statusCode).toBe(200);
+  await db.transaction().execute(async (tx) => {
+    await sql`SELECT FROM orders FOR UPDATE`.execute(tx);
+    // More retries than both pools hold. Each would wait here if it queued for
+    // the order, and the ones behind it would run out of time for a connection.
+    const retries = await Promise.all(
+      Array.from({ length: 30 }, (_, i) => accept(o, i % 2 ? a : b)),
+    );
+    expect(new Set(retries.map((res) => res.statusCode))).toEqual(
+      new Set([200]),
+    );
+    // A first acceptance still has to take its turn.
+    const first = accept(pending, b);
+    expect(await Promise.race([first, wait(300)])).toBeUndefined();
+    expect((await offers()).map((row) => row.state)).toEqual([
+      'ACCEPTED',
+      'PENDING',
+    ]);
+    void first;
+  });
+  await expect
+    .poll(async () => (await offers()).map((row) => row.state))
+    .toEqual(['ACCEPTED', 'ACCEPTED']);
+  // The shortcut never outlives the assignment.
+  const cancel = await status(o, 'CANCELLED', a, auth(o.rider_id, 'RIDER'));
+  expect(cancel.statusCode).toBe(403);
+  await sql`UPDATE actors SET active=false WHERE id=${o.rider_id}`.execute(db);
+  expect((await accept(o)).statusCode).toBe(401);
+});
+
 it('grants active access only, tolerates movement and GPS loss and releases once across concurrent deliveries', async () => {
   const { o, customer, admin, riders } = await setup(1, 1, 2);
   const wrong = auth(riders[1]!);

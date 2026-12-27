@@ -34,6 +34,8 @@ stateDiagram-v2
 
 ## Assignment conversion
 
+A retry of an acceptance that is already committed and active returns from the first read of its transaction, before any lock. The read is one snapshot of the offer, order, request, profile and account, so it reports a state that really existed. Everything else takes the locks below.
+
 ```mermaid
 sequenceDiagram
   actor R as Rider
