@@ -1,6 +1,6 @@
 # Surge-aware dispatch
 
-A short queue at a well-served pickup can claim a shared rider before a neighbourhood with many waiting orders and few free slots. Phase 9 lets the worker move a more pressured order forward by a bounded amount. The selected order still follows the existing [reservation rules](DISPATCH.md#rotation-and-expiration). Prices, payment and custody follow their existing independent workflows. The default is disabled and the public deployment predates this phase.
+A short queue at a well-served pickup can claim a shared rider before a neighbourhood with many waiting orders and few free slots. Phase 9 lets the worker move a more pressured order forward by a bounded amount. The selected order still follows the existing [reservation rules](DISPATCH.md#rotation-and-expiration). Prices, payment and custody follow their existing independent workflows. The default is disabled. The public deployment has it enabled since 27 December 2026.
 
 ## Demand and supply
 

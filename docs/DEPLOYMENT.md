@@ -2,9 +2,9 @@
 
 ## Lightsail operations
 
-First deployed 23 December 2026. The [release record](../PROGRESS.md#phase-7c-deployed--23-december-2026-ist) covers the successful external order workflow, AI trace, SSE replay after restart, verified backup restore, resource sample and operational limits. The production API remains at `a0eb353181157645c44d3b9a1b31852c00b3ea33` for this phase.
+First deployed 23 December 2026. The [release record](../PROGRESS.md#phase-7c-deployed--23-december-2026-ist) covers the successful external order workflow, AI trace, SSE replay after restart, verified backup restore, resource sample and operational limits. The current release is [`a469a4f`](https://github.com/kavya020805/tomato-live/commit/a469a4fdbd08368223593a7336a1067c370f4ed5), deployed on 27 December 2026. See the [Phase 13A release](#phase-13a-release).
 
-The competition host runs Ubuntu 24.04 amd64 in Mumbai. Use [Swagger](https://13.200.89.70/docs), [OpenAPI](https://13.200.89.70/docs/json), [health](https://13.200.89.70/health) and [readiness](https://13.200.89.70/ready). The [base URL](https://13.200.89.70) redirects to Swagger. Use synthetic data only. Anyone can provision evaluation actors. Do not seed real accounts or send funds. Confirm fixture retention with the organizer.
+The competition host runs Ubuntu 24.04 amd64 in Mumbai. The [web client](https://13.200.89.70) is at the root, with the [live demo](https://13.200.89.70/demo) and [operations](https://13.200.89.70/operations). Use [Swagger](https://13.200.89.70/docs), [OpenAPI](https://13.200.89.70/docs/json), [health](https://13.200.89.70/health) and [readiness](https://13.200.89.70/ready). Use synthetic data only. Anyone can provision evaluation actors. Do not seed real accounts or send funds. Confirm fixture retention with the organizer.
 
 ### Release from Windows
 
@@ -51,7 +51,7 @@ install -m 755 reload-nginx /etc/letsencrypt/renewal-hooks/deploy/tomato-live
 nginx -t && systemctl reload nginx
 ```
 
-Keep the enabled site symlink in place. The [Nginx proxy](https://nginx.org/en/docs/http/ngx_http_proxy_module.html) uses HTTP/1.1 without buffering or compression and a 120-second read timeout for the 15-second heartbeats. Headers including authorization, cursor, signature and idempotency key pass through with the original entity bytes. Nginx overwrites forwarded addresses and fixes the public host. Production leaves Fastify proxy trust off, so all login attempts share one address limit. `TRUSTED_PROXIES` corrects this in a later release. See [rate limit configuration](#phase-10-rate-limit-configuration). The access log omits paths, queries, bodies and headers. Per-site request error logging is disabled to avoid retaining raw URLs. Check status counts, service journals and sanitized API logs instead.
+Keep the enabled site symlink in place. The [Nginx proxy](https://nginx.org/en/docs/http/ngx_http_proxy_module.html) uses HTTP/1.1 without buffering or compression and a 120-second read timeout for the 15-second heartbeats. Headers including authorization, cursor, signature and idempotency key pass through with the original entity bytes. Nginx overwrites forwarded addresses and fixes the public host. Fastify trusts only the Docker gateway, `172.18.0.1`, so limits count each visitor's own address. See [rate limit configuration](#phase-10-rate-limit-configuration). The access log omits paths, queries, bodies and headers. Per-site request error logging is disabled to avoid retaining raw URLs. Check status counts, service journals and sanitized API logs instead.
 
 Use these root checks for [renewal troubleshooting](https://eff-certbot.readthedocs.io/en/stable/using.html#renewing-certificates). Check port 80 and the webroot before retrying. Avoid forced live issuance for diagnostics.
 
@@ -270,6 +270,36 @@ To go back, use the smallest step that helps:
 | The page            | `release-web <previous sha> rollback`, or restore the previous Nginx site.                                                                  |
 | The API             | Set `BATCHING_ENABLED=false`, restart, let active routes finish, then `release <previous sha> rollback`. Migrations `0010`–`0013` can stay. |
 | Stored data is lost | Restore into a separate database and compare first. Never restore over the live one as a reaction to an application error.                  |
+
+## Phase 13A release
+
+Deployed on 27 December 2026 from 15:20 to 15:25 UTC, in the order above. Commands ran over the pinned SSH host key.
+
+| Setting              | Value                                                                   |
+| -------------------- | ----------------------------------------------------------------------- |
+| API image and page   | `a469a4fdbd08368223593a7336a1067c370f4ed5`                              |
+| Previous release     | `a0eb353181157645c44d3b9a1b31852c00b3ea33`, image kept                  |
+| Migrations           | `0001`–`0013`                                                           |
+| Switches             | Batching, surge, rate limits, demonstrations, hosted support all `true` |
+| `TRUSTED_PROXIES`    | `172.18.0.1`                                                            |
+| Demonstration limits | 20 sessions, 30 minutes, 4 orders each, 6 new sessions a minute per IP  |
+
+`/opt/tomato-live/rollback/pre-13a` is root-only and holds what the server ran before: the database archive, the Nginx site, the settings, the Compose file, the release helper, roles, row counts and checksums. The daily backup job never removes it. The archive was restored into a disposable database first.
+
+To take everything back, turn batching off and let active routes finish, then restore the old site and release:
+
+```sh
+cd /opt/tomato-live
+./configure DEMO_ENABLED=false BATCHING_ENABLED=false
+./release a469a4fdbd08368223593a7336a1067c370f4ed5 restart
+install -m 644 rollback/pre-13a/nginx-site.conf /etc/nginx/sites-available/tomato-live
+nginx -t && systemctl reload nginx
+./release a0eb353181157645c44d3b9a1b31852c00b3ea33 rollback
+```
+
+- Production has no ADMIN account. The city view was checked with a temporary one, which was removed. Creating a lasting one is the owner's decision.
+- SSH is limited by the Lightsail firewall. A changing home or phone address can lock the release client out while the site itself stays up. Adjust the source there and never open it to everyone.
+- The host waits for a reboot after system updates. Plan it, because the site is down for a moment.
 
 ## SSE and frontend
 

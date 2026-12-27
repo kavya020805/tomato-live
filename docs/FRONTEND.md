@@ -8,6 +8,8 @@
 | Live demo  | `/demo`       | The real API and worker, with a [session of its own](API_CONTRACT.md#demonstrations).            |
 | Operations | `/operations` | Current demand and delays of your demonstration, or of the city after signing in as an operator. |
 
+The three views are public at <https://13.200.89.70>. To run them locally:
+
 ```powershell
 corepack pnpm install --frozen-lockfile
 corepack pnpm web:build

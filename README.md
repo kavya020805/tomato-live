@@ -1,18 +1,20 @@
 # Tomato Live
 
-**Competition demo** · [Public HTTPS](https://13.200.89.70) · [Swagger](https://13.200.89.70/docs) · [OpenAPI](https://13.200.89.70/docs/json) · [Health](https://13.200.89.70/health) · [Readiness](https://13.200.89.70/ready)
+**Try it:** [Simulation](https://13.200.89.70/) · [Live demo](https://13.200.89.70/demo) · [Operations](https://13.200.89.70/operations)
 
-Use synthetic data only. Evaluator provisioning is public on this isolated instance. See [Lightsail operations](docs/DEPLOYMENT.md#lightsail-operations) for release, rollback, HTTPS and recovery.
+**API:** [Swagger](https://13.200.89.70/docs) · [OpenAPI](https://13.200.89.70/docs/json) · [Health](https://13.200.89.70/health) · [Readiness](https://13.200.89.70/ready)
+
+The public release runs [`a469a4f`](https://github.com/kavya020805/tomato-live/commit/a469a4fdbd08368223593a7336a1067c370f4ed5) with batching, surge-aware dispatch, rate limits and demonstrations on. Use synthetic data only. Evaluator provisioning is public on this isolated instance. See [Lightsail operations](docs/DEPLOYMENT.md#lightsail-operations) for release, rollback, HTTPS and recovery.
 
 Tomato Live is an order dispatch and live delivery tracking backend for a single city. The Fastify API provides health probes, Swagger, account login, protected identity reads, evaluator provisioning, signed payments, an authenticated order lifecycle and customer SSE tracking backed by PostgreSQL and PostGIS. See the [architecture](ARCHITECTURE.md) and [assessment requirements](docs/REQUIREMENTS.md).
 
 Support answers use the local renderer by default. For hosted tool selection, set `SUPPORT_AI_ENABLED=true` and supply `GROQ_API_KEY` in the ignored local environment or protected runtime settings. The default model is `openai/gpt-oss-120b`. Review [which data leaves the API](docs/SUPPORT.md#hosted-inference) before enabling it. CI uses offline fixtures.
 
-Optional [two-order batching](docs/BATCHING.md) adds rider guidance and customer-specific ETA for compatible assignments. The public release predates batching. Set `BATCHING_ENABLED=true` on the API and worker after migration. The default is off. Run the isolated `pnpm batching:smoke` after building `tomato-live-api:phase8a`.
+Optional [two-order batching](docs/BATCHING.md) adds rider guidance and customer-specific ETA for compatible assignments. It is on in the public release. The default is off. Set `BATCHING_ENABLED=true` on the API and worker after migration. Run the isolated `pnpm batching:smoke` after building `tomato-live-api:phase8a`.
 
-Optional [surge-aware dispatch](docs/SURGE.md) prioritises waiting orders by nearby free capacity before the worker selects the nearest eligible rider. Set `SURGE_ENABLED=true` on the API and worker to enable it locally. The ADMIN `GET /api/admin/surge` endpoint reports aggregate demand in either mode. Phase 9 is disabled by default and the public release predates it.
+Optional [surge-aware dispatch](docs/SURGE.md) prioritises waiting orders by nearby free capacity before the worker selects the nearest eligible rider. Set `SURGE_ENABLED=true` on the API and worker to enable it locally. The ADMIN `GET /api/admin/surge` endpoint reports aggregate demand in either mode. It is on in the public release and off by default.
 
-Optional [distributed rate limiting](docs/RATE_LIMITING.md) shares per-actor and per-address request allowances across API instances through PostgreSQL. Set `RATE_LIMIT_ENABLED=true` on every API after migration. The default is off and the public release predates it. Behind a proxy, set `TRUSTED_PROXIES` first.
+Optional [distributed rate limiting](docs/RATE_LIMITING.md) shares per-actor and per-address request allowances across API instances through PostgreSQL. Set `RATE_LIMIT_ENABLED=true` on every API after migration. It is on in the public release and off by default. Behind a proxy, set `TRUSTED_PROXIES` first.
 
 ## Run the G2 workload
 
@@ -28,7 +30,7 @@ Use `--profile competition` for 300 orders over 120 seconds. The [competition re
 
 ## Try it in the browser
 
-The [web client](docs/FRONTEND.md) has three views.
+The [web client](docs/FRONTEND.md) has three views, and all of them are public at <https://13.200.89.70>.
 
 | View       | Address       | What it shows                                                                                                |
 | ---------- | ------------- | ------------------------------------------------------------------------------------------------------------ |
@@ -36,7 +38,15 @@ The [web client](docs/FRONTEND.md) has three views.
 | Live demo  | `/demo`       | One real order through the real API and worker, played as customer, restaurant and rider. The money is mock. |
 | Operations | `/operations` | Current demand by zone and delays, for your own demo. Operators sign in for the city.                        |
 
-This starts everything as in production: Nginx, the API image, a separate worker and PostGIS. It needs Docker and the pinned Node version, but no `.env` and no key.
+What each source can show:
+
+- The **recorded simulation** is one finished run. It shows nothing current.
+- The **live demo** is current state from the real backend, with synthetic people and mock money. Sessions are separate from each other and from evaluator data.
+- The **evaluator endpoints** are the ordinary API in [Swagger](https://13.200.89.70/docs).
+- The city view of **operations** needs an ADMIN account. The public release has none by default.
+- [Benchmarks and workloads](docs/COMPETITION_RESULTS.md) ran in local containers, never on the public server.
+
+This starts the same parts locally: Nginx, the API image, a separate worker and PostGIS. On the public server the worker runs inside the API process. It needs Docker and the pinned Node version, but no `.env` and no key.
 
 ```powershell
 corepack pnpm install --frozen-lockfile
@@ -45,8 +55,6 @@ corepack pnpm local:up
 ```
 
 Open <http://127.0.0.1:8080>. Choose **Live demo**, then **Start live demo**. Autoplay finishes a delivery in about 80 seconds. `pnpm local:demand` adds waiting orders to the city, and `pnpm local:down` removes the stack and its data. Operators sign in as `demo-admin` with the generated `DEMO_ADMIN_PASSWORD` in the ignored `.tools/local/stack.env`.
-
-The public release predates these views, and nothing here is deployed.
 
 ### Only the recorded simulation
 

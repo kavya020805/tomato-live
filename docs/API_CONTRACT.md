@@ -51,7 +51,7 @@ The 12B additions are optional for clients: each zone also has `center` and `pol
 
 ## Demonstrations
 
-These routes serve the [live demo](FRONTEND.md#live-demo). Apart from the first one they exist only with `DEMO_ENABLED=true` and answer 404 otherwise. No official route or field changed.
+These routes serve the [live demo](FRONTEND.md#live-demo). Apart from the first one they exist only with `DEMO_ENABLED=true` and answer 404 otherwise. The public release has them on. No official route or field changed.
 
 | Method and route                    | Access                    | Result                                                                                                    |
 | ----------------------------------- | ------------------------- | --------------------------------------------------------------------------------------------------------- |

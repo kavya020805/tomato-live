@@ -1,5 +1,19 @@
 # Project progress
 
+## Phase 13A · deployed · 27 December 2026 IST
+
+- **The complete application is public.** [Simulation](https://13.200.89.70/) · [Live demo](https://13.200.89.70/demo) · [Operations](https://13.200.89.70/operations) · [Swagger](https://13.200.89.70/docs). The API and the page run [`a469a4f`](https://github.com/kavya020805/tomato-live/commit/a469a4fdbd08368223593a7336a1067c370f4ed5). Before, the server ran `a0eb353`. Later commits change only the monitor and documentation.
+- A fresh backup was restored into a disposable database before anything changed. Migrations `0010`–`0013` ran once, and all 13 existing tables kept their row counts. Secrets and other settings are unchanged. The [release record](docs/DEPLOYMENT.md#phase-13a-release) has the settings and the way back.
+- Batching, surge, rate limits and demonstrations are on, enabled one at a time with a small order after each step. One of these orders got no offer within 12 seconds, because riders from earlier checks were still online nearby and one of them received it. The offer expired after 30 seconds and moved on, as designed. The order was delivered afterwards.
+- A login with forged forwarding headers was counted against its real address. Demonstrations and evaluator data cannot see each other. A demo answer never reaches the hosted model.
+- Public checks passed: the smoke with signed payment, SSE reconnect and closure, one hosted support answer (two provider requests), and complete deliveries in Chromium at 1440 × 900 and 390 × 844. All three views loaded at six sizes from 360 × 800 to 1920 × 1080 without overflow, console errors or failed requests. The offline map took over when the tile host was blocked.
+- The signed-in city view, zones and delays were checked with a temporary admin account, which was then removed. Production has no ADMIN account.
+- **Acceptance race.** The 500s came from the 2 second pool connection limit while 100 accepts queued on one order lock. Below 0.12 CPU for the database, 6 of 9 rounds failed, with 135 errors in total and a correct stored result every time. Retries of a committed acceptance now return before any lock, and the race takes about 160 instead of 530 ms on the development laptop. **It can still fail when the database has almost no CPU**: at 0.06 CPU one of three rounds did, and at 0.04 all did.
+- Tests with Node 24.24.0 and pnpm 10.34.10: **427 backend unit**, **283 integration**, **81 web unit**, **31 simulation browser** and **11 local-stack browser tests**. Total **833**: the earlier 824 and nine new ones.
+- After the checks the host had 1,201 of 1,905 MiB available and 53 GB of free disk. The API used 77 MiB and PostgreSQL 87 MiB. There were no restarts, 5xx answers or error logs, and no occupied slots. Nginx measured 172 ms at the 95th percentile over 467 small requests. This is a light sample, not a load test.
+- The [monitor](https://github.com/kavya020805/tomato-live/actions/workflows/production-monitor.yml) now also requires the page, its assets, both other views and JSON errors from the API.
+- **Remaining risks:** one server and no copy of the backups elsewhere, a pending system reboot, no total budget for hosted support questions from evaluator accounts, and one address can take all 20 demonstration places. Not checked: a real phone, a screen reader and browsers other than Chromium.
+
 ## Phase 12B · 27 December 2026 IST
 
 - The web client now has [three views](docs/FRONTEND.md): the recorded simulation, a live demo and operations. The live demo takes one order from checkout to delivery through the real API and a separate worker, as customer, restaurant and rider. **Nothing was deployed, and production was not contacted or changed.**
@@ -26,7 +40,7 @@
 - [Competition results](docs/COMPETITION_RESULTS.md) at `9040bae` with all features on: **G2 delivered 200 of 200** orders with 100 riders. The competition workload submitted 300 orders in 120 seconds. At exactly 120 seconds 206 were assigned and **six delivered**. The last of 300 deliveries came at **801 seconds**. A separate accelerated run with short synthetic trips delivered 300 in 105 seconds. All 28 violation counters were zero in every run.
 - The 694 second pickup wait of Phase 11A came from the simulated rider's nearest-stop rule. A new [age rule](docs/SIMULATOR.md#pickup-fairness) shortens the slowest deliveries and raises the mean pickup wait. It gives no guaranteed maximum. Production dispatch policy is unchanged.
 - The [fault run](docs/COMPETITION_RESULTS.md#faults) at `1d3892a` passed for ignored offers, GPS silence, an API restart and a worker outage. The first official fault run failed because its own check was stricter than the rotation rule. Both reports are described.
-- The fault trial found that `GET /api/admin/delays` returned 500 for a rider who had stopped moving for a fractional number of seconds. `ae0a3b9` fixes it. **The public release still has this defect, because nothing was deployed.**
+- The fault trial found that `GET /api/admin/delays` returned 500 for a rider who had stopped moving for a fractional number of seconds. `ae0a3b9` fixes it. The public release had this defect until Phase 13A.
 - Local support rules now recognise delivery estimates and assignment questions (`faf3d04`). No hosted model was called.
 - A [recorded replay](docs/replay/demo.json) with a schema and validator is ready for the web client. No frontend code was written.
 - No request reached 500 ms in the official runs. The cause of the slow requests in Phase 11A remains unknown.

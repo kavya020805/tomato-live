@@ -1,5 +1,9 @@
 # AI usage log
 
+## 27 December 2026 — Phase 13A
+
+The owner specified the release order, the safety limits and the checks, opened SSH access, and approved a temporary admin account for one check. Claude Code traced the acceptance failures, wrote the fixes and release helpers, rehearsed the upgrade locally, deployed over the existing SSH identity and verified the public site. All production data it created was synthetic. One support question reached the hosted model, with two provider requests and 752 tokens.
+
 ## 27 December 2026 — Phase 12B
 
 The owner specified the three views, the isolation and payment rules, the scope and the limits. Claude Code designed and implemented the demonstration backend, the live client, the local stack, the tests and the documentation, and reviewed screenshots of every view. Browser tests ran real deliveries through the local API image, worker and database. The label for an assisted answer was tested with an offline fixture. No hosted model, provider credits or production access were involved.

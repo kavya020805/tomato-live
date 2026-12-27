@@ -1,6 +1,6 @@
 # Distributed rate limiting
 
-Phase 10 stores request allowances in PostgreSQL so that every API instance enforces the same limits. `RATE_LIMIT_ENABLED` defaults to `false`. The feature is implemented and tested locally. It is not deployed, and the public release predates it.
+Phase 10 stores request allowances in PostgreSQL so that every API instance enforces the same limits. `RATE_LIMIT_ENABLED` defaults to `false`. It is on in the public release since 27 December 2026, with [one trusted proxy address](DEPLOYMENT.md#phase-13a-release).
 
 ## Threat model
 

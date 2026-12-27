@@ -1,5 +1,13 @@
 # Technical walkthrough
 
+## Phase 13A production release
+
+1. **How can a release be undone?** Image, page and settings each have their own version and switch. The page changes with one link, a feature with one setting, and the API with the previous image. The new migrations only add to the schema, so the old image also runs on it. A [rehearsal](DEPLOYMENT.md#phase-13a-release) went forward, back and forward again before production was touched.
+2. **Why turn features on one at a time?** After each switch one small order went from checkout to delivery. If something had failed, only one change could have been the cause. Demonstrations came last, because anyone can start one and they rely on the limits per client.
+3. **Why trust exactly one proxy address?** The API sees every visitor as the Docker gateway, so all of them would share one login allowance. Trusting everyone would let a visitor choose an address in a header. Nginx overwrites that header, and the API believes only the gateway. A production request with forged headers was counted against its real address.
+4. **What caused the failed acceptances?** One hundred simultaneous accepts each held a pooled connection while waiting for the same order lock. On a starved database the last ones waited more than two seconds and got a 500. The stored result was always right. A retry of an acceptance that is already committed now reads one snapshot and [returns before any lock](DISPATCH.md). A database with almost no CPU can still time out.
+5. **Can the public demo cost money?** No. Its questions are answered by fixed rules even while hosted support is on. Evaluator accounts can still reach the hosted model, limited per actor and address but with no total budget.
+
 ## Phase 12B live demonstration
 
 1. **How does the browser use the real API?** Each role calls the same public routes an evaluator would, with its own token, on the same origin. The [guide](FRONTEND.md#live-demo) shows a step as done only after the server has confirmed it.
