@@ -27,6 +27,31 @@ export function useMediaQuery(query: string): boolean {
   return useSyncExternalStore(subscribe, () => matchMedia(query).matches);
 }
 
+const sheetHandle = 48;
+
+/**
+ * How much of the map an open sheet hides, read when the camera moves. The
+ * sheet may still be sliding by then, so the state of its button decides and
+ * not the position on screen.
+ */
+export function coveredBottom(): number {
+  const sheet = document.querySelector<HTMLElement>('.inspector');
+  const open = sheet?.querySelector('.sheet-handle[aria-expanded="true"]');
+  return sheet && open && getComputedStyle(sheet).position === 'fixed'
+    ? sheet.offsetHeight - sheetHandle
+    : 0;
+}
+
+/** The time, for ages that grow without any news. */
+export function useNow(everyMs = 1000): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), everyMs);
+    return () => clearInterval(timer);
+  }, [everyMs]);
+  return now;
+}
+
 export const useReducedMotion = () =>
   useMediaQuery('(prefers-reduced-motion: reduce)');
 

@@ -1,3 +1,4 @@
+import { ClipboardCheck } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Inspector } from './inspector/Inspector.tsx';
 import { MapPanel } from './map/MapPanel.tsx';
@@ -8,7 +9,12 @@ import type { Moments } from './replay/selectors.ts';
 import type { Selection } from './replay/selection.ts';
 import { ResultsDialog } from './ResultsDialog.tsx';
 import { TopBar } from './TopBar.tsx';
-import { usePlayer, useReducedMotion, useShortcuts } from './ui/hooks.ts';
+import {
+  coveredBottom,
+  usePlayer,
+  useReducedMotion,
+  useShortcuts,
+} from './ui/hooks.ts';
 
 type Props = { player: Player; moments: Moments; ignoredEvents: number };
 
@@ -20,16 +26,6 @@ export function Workspace({ player, moments, ignoredEvents }: Props) {
   const [resultsOpen, setResultsOpen] = useState(false);
   const search = useRef<HTMLInputElement>(null);
   const inspector = useRef<HTMLElement>(null);
-  const sheetHandle = 48;
-  // Read when the camera moves. The sheet may still be sliding by then, so the
-  // state of the button decides and not the position on screen.
-  const coveredBottom = useCallback(() => {
-    const sheet = inspector.current;
-    const open = sheet?.querySelector('.sheet-handle[aria-expanded="true"]');
-    return sheet && open && getComputedStyle(sheet).position === 'fixed'
-      ? sheet.offsetHeight - sheetHandle
-      : 0;
-  }, []);
 
   // Movement starts on its own only for people who have not asked for less.
   const autoplay = useRef(!reducedMotion);
@@ -83,10 +79,17 @@ export function Workspace({ player, moments, ignoredEvents }: Props) {
 
   return (
     <div className="workspace" data-sheet={sheetOpen ? 'open' : 'closed'}>
-      <TopBar
-        document={player.timeline.document}
-        onResults={() => setResultsOpen(true)}
-      />
+      <TopBar>
+        <button
+          type="button"
+          className="button topbar-action"
+          aria-label="Run results"
+          onClick={() => setResultsOpen(true)}
+        >
+          <ClipboardCheck size={15} aria-hidden="true" />
+          <span>Run results</span>
+        </button>
+      </TopBar>
       <main className="stage-area">
         <h1 className="sr-only">Dispatch replay</h1>
         <MetricsStrip state={state} />

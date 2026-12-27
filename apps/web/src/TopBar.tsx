@@ -1,51 +1,79 @@
-import { ArrowUpRight, ClipboardCheck } from 'lucide-react';
-import type { ReplayDocument } from './replay/types.ts';
+import { ArrowUpRight } from 'lucide-react';
+import { createContext, use, type MouseEvent, type ReactNode } from 'react';
+import { modes, type Mode } from './mode.ts';
 import { BrandMark } from './ui/Brand.tsx';
 
 export const repository = 'https://github.com/kavya020805/tomato-live';
 
-type Props = { document: ReplayDocument; onResults: () => void };
+export const ModeContext = createContext<{
+  mode: Mode;
+  go: (mode: Mode) => void;
+}>({ mode: 'simulation', go: () => undefined });
 
-export function TopBar({ document, onResults }: Props) {
-  const { scenario, orders, actors } = document;
+/** A link to a mode that changes the view without loading the page again. */
+export function ModeLink(props: {
+  mode: Mode;
+  className?: string;
+  children: ReactNode;
+}) {
+  const { mode, go } = use(ModeContext);
+  const open = (event: MouseEvent) => {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.button)
+      return;
+    event.preventDefault();
+    go(props.mode);
+  };
+  return (
+    <a
+      href={modes[props.mode].path}
+      className={props.className}
+      aria-current={mode === props.mode ? 'page' : undefined}
+      onClick={open}
+    >
+      {props.children}
+    </a>
+  );
+}
+
+/** The API description of this server, and the source of everything here. */
+export function ProjectLinks({ className }: { className: string }) {
+  return (
+    <>
+      <a className={className} href="/docs" target="_blank" rel="noreferrer">
+        API docs
+        <ArrowUpRight size={14} aria-hidden="true" />
+      </a>
+      <a
+        className={className}
+        href={repository}
+        target="_blank"
+        rel="noreferrer"
+      >
+        GitHub
+        <ArrowUpRight size={14} aria-hidden="true" />
+      </a>
+    </>
+  );
+}
+
+export function TopBar({ children }: { children?: ReactNode }) {
   return (
     <header className="topbar">
-      <a className="brand" href="/" aria-label="Tomato Live, reload the replay">
+      <a className="brand" href="/" aria-label="Tomato Live, start page">
         <BrandMark size={24} />
         <span>Tomato Live</span>
       </a>
-      <p className="recorded">
-        <span className="recorded-mark" aria-hidden="true" />
-        Recorded simulation
-      </p>
-      <p className="scenario">
-        {orders.length} synthetic orders, {actors.riders.length} riders,{' '}
-        {scenario.name} scenario
-      </p>
-      <nav aria-label="Project">
-        <a
-          className="topbar-link"
-          href={`${repository}/blob/main/docs/API_CONTRACT.md`}
-          target="_blank"
-          rel="noreferrer"
-        >
-          API contract
-          <ArrowUpRight size={14} aria-hidden="true" />
-        </a>
-        <a
-          className="topbar-link"
-          href={repository}
-          target="_blank"
-          rel="noreferrer"
-        >
-          GitHub
-          <ArrowUpRight size={14} aria-hidden="true" />
-        </a>
+      <nav className="modes" aria-label="Mode">
+        {(Object.keys(modes) as Mode[]).map((mode) => (
+          <ModeLink key={mode} mode={mode}>
+            {modes[mode].name}
+          </ModeLink>
+        ))}
       </nav>
-      <button type="button" className="button" onClick={onResults}>
-        <ClipboardCheck size={15} aria-hidden="true" />
-        Run results
-      </button>
+      <nav className="project" aria-label="Project">
+        <ProjectLinks className="topbar-link" />
+      </nav>
+      {children}
     </header>
   );
 }

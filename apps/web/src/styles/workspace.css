@@ -38,14 +38,40 @@
   white-space: nowrap;
 }
 
-.recorded {
+/* Three ways into the same system, and always the current one marked. */
+
+.modes {
   display: flex;
-  align-items: center;
-  gap: 7px;
-  padding-left: 16px;
-  border-left: 1px solid var(--line-strong);
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: var(--canvas);
+}
+
+.modes a {
+  display: grid;
+  place-items: center;
+  height: 28px;
+  padding: 0 12px;
+  border-radius: var(--radius);
+  color: var(--text-2);
   font-weight: 500;
+  text-decoration: none;
   white-space: nowrap;
+  transition:
+    background var(--quick),
+    color var(--quick);
+}
+
+.modes a:hover {
+  color: var(--text);
+}
+
+.modes a[aria-current='page'] {
+  background: #2a313d;
+  color: var(--text);
+  box-shadow: inset 0 -2px 0 var(--tomato);
 }
 
 /* Two tape reels: this is a recording, so there is no live dot. */
@@ -68,14 +94,7 @@
     );
 }
 
-.scenario {
-  overflow: hidden;
-  color: var(--text-3);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.topbar nav {
+.project {
   display: flex;
   gap: 4px;
   margin-left: auto;
@@ -127,7 +146,7 @@
 .metric dt {
   overflow: hidden;
   color: var(--text-2);
-  font-size: 12px;
+  font-size: 12.5px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -150,7 +169,7 @@
 .metric-detail {
   overflow: hidden;
   color: var(--text-3);
-  font-size: 12px;
+  font-size: 12.5px;
   font-variant-numeric: tabular-nums;
   text-overflow: ellipsis;
 }
@@ -199,12 +218,6 @@
   display: none;
 }
 
-@media (max-width: 1279px) {
-  .scenario {
-    display: none;
-  }
-}
-
 @media (max-width: 1100px) {
   .metric {
     padding-left: 10px;
@@ -238,7 +251,7 @@
   }
 
   .topbar {
-    gap: 10px;
+    gap: 8px;
     padding: 0 8px 0 12px;
   }
 
@@ -248,20 +261,27 @@
 }
 
 @media (max-width: 640px) {
-  .topbar nav {
+  .project,
+  .brand span,
+  .topbar-action span,
+  .scenario span {
     display: none;
   }
 
   .topbar .button {
     margin-left: auto;
+    padding: 0;
+    justify-content: center;
   }
 
-  .brand span {
-    display: none;
+  .modes a {
+    height: 44px;
+    padding: 0 9px;
   }
 
-  .recorded {
-    padding-left: 10px;
+  .modes {
+    border: 0;
+    background: none;
   }
 
   .metrics dl {

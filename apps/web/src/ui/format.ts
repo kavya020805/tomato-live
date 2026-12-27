@@ -29,3 +29,27 @@ export const minutes = (seconds: number) =>
 
 export const plural = (count: number, one: string, many = `${one}s`) =>
   `${count} ${count === 1 ? one : many}`;
+
+/** How long ago something happened, in the unit people would use. */
+export function ago(ms: number): string {
+  const seconds = Math.max(0, Math.round(ms / 1000));
+  if (seconds < 2) return 'just now';
+  if (seconds < 90) return `${seconds} s ago`;
+  return `${Math.round(seconds / 60)} min ago`;
+}
+
+/** A length in whole seconds or minutes. */
+export function span(seconds: number): string {
+  if (seconds < 90) return `${Math.round(seconds)} s`;
+  const whole = Math.round(seconds / 60);
+  return whole < 90 ? `${whole} min` : `${Math.round(whole / 60)} h`;
+}
+
+export const wallClock = (time: string | number) =>
+  new Date(time).toLocaleTimeString('en-GB');
+
+/** `DISPATCH_WAIT` becomes "Dispatch wait". */
+export function words(code: string): string {
+  const text = code.toLowerCase().replaceAll('_', ' ');
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}

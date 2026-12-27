@@ -28,10 +28,15 @@ test('starts playing a clearly labelled recording', async ({ page }) => {
     Math.floor(firstRoute.t_ms / 1000) * 1000,
   );
   await expect.poll(() => positionOf(page)).toBeGreaterThan(start + 3000);
-  // Nothing on the screen may call the recording live, apart from the name.
+  // Nothing on the screen may call the recording live. The word belongs to the
+  // name and to the link that leads to the other view.
   await expect(
     page.getByText(/\blive\b/i).filter({ visible: true }),
-  ).toHaveText(['Tomato Live']);
+  ).toHaveText(['Tomato Live', 'Live demo']);
+  await expect(page.getByRole('link', { name: 'Simulation' })).toHaveAttribute(
+    'aria-current',
+    'page',
+  );
 });
 
 test('draws riders, restaurants and customers on the map', async ({ page }) => {

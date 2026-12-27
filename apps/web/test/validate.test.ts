@@ -12,9 +12,11 @@ const codeOf = (input: unknown) => {
   return 'accepted';
 };
 
-type Loose = Record<string, never>;
+// The cases break the document in ways its type does not allow.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Loose = any;
 const changed = (change: (copy: Loose) => void) => {
-  const copy = smallRecording() as unknown as Loose;
+  const copy = smallRecording() as Loose;
   change(copy);
   return copy;
 };
@@ -56,7 +58,7 @@ describe('recording validation', () => {
         'events[13].detail.remaining_seconds',
         (c) => delete c['events'][13]['detail']['remaining_seconds'],
       ],
-    ] as unknown as [string, (copy: Loose) => void][];
+    ];
     for (const [path, change] of cases)
       expect(() => parseReplay(changed(change))).toThrow(path);
   });

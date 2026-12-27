@@ -2,7 +2,7 @@ import { Check, Copy, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, type ReactNode } from 'react';
 import { peakPressure } from './replay/selectors.ts';
 import type { Timeline } from './replay/timeline.ts';
-import { repository } from './TopBar.tsx';
+import { ProjectLinks, repository } from './TopBar.tsx';
 import { clockTime, duration, plural } from './ui/format.ts';
 import { useCopied } from './ui/hooks.ts';
 
@@ -35,6 +35,36 @@ export function ResultsDialog(props: Props) {
     scenario.features.surge && 'surge-aware dispatch',
     scenario.features.rateLimits && 'rate limits',
   ].filter((name) => typeof name === 'string');
+
+  const delivered = metrics.orders ? metrics.delivered / metrics.orders : 0;
+  const scaled = `Riders in the simulation travelled ${clock.travel_time_scale}× faster than modelled speed, so this is not a real travel time.`;
+  const timings: { name: string; ms: number; tone: string; note?: string }[] = [
+    {
+      name: 'Ready until offered to a rider, median',
+      ms: metrics.ready_to_offer_p50_ms,
+      tone: 'wait',
+    },
+    {
+      name: 'Ready until offered to a rider, 95th percentile',
+      ms: metrics.ready_to_offer_p95_ms,
+      tone: 'wait',
+      ...(peak && {
+        note: `The pressure snapshots show up to ${plural(peak.waiting, 'waiting order')} and as few as ${plural(peak.freeSlots, 'free rider slot')}.`,
+      }),
+    },
+    {
+      name: 'Accepted until picked up, median',
+      ms: metrics.acceptance_to_pickup_p50_ms,
+      tone: 'travel',
+    },
+    {
+      name: 'Picked up until delivered, median',
+      ms: metrics.pickup_to_delivery_p50_ms,
+      tone: 'travel',
+      note: scaled,
+    },
+  ];
+  const longest = Math.max(1, ...timings.map(({ ms }) => ms));
 
   useEffect(() => {
     if (open) dialog.current?.showModal();
@@ -71,7 +101,11 @@ export function ResultsDialog(props: Props) {
           <Result
             name="Delivered"
             value={`${metrics.delivered} of ${metrics.orders}`}
-          />
+          >
+            <span className="share" aria-hidden="true">
+              <i style={{ width: `${delivered * 100}%` }} />
+            </span>
+          </Result>
           <Result name="Cancelled" value={String(metrics.cancelled)} />
           <Result
             name="Shared deliveries"
@@ -88,72 +122,70 @@ export function ResultsDialog(props: Props) {
         </p>
         <h3>Waiting times</h3>
         <dl className="timings">
-          <Result
-            name="Ready until offered to a rider, median"
-            value={duration(metrics.ready_to_offer_p50_ms)}
-          />
-          <Result
-            name="Ready until offered to a rider, 95th percentile"
-            value={duration(metrics.ready_to_offer_p95_ms)}
-          >
-            {peak &&
-              `The pressure snapshots show up to ${plural(peak.waiting, 'waiting order')} and as few as ${plural(peak.freeSlots, 'free rider slot')}.`}
-          </Result>
-          <Result
-            name="Accepted until picked up, median"
-            value={duration(metrics.acceptance_to_pickup_p50_ms)}
-          />
-          <Result
-            name="Picked up until delivered, median"
-            value={duration(metrics.pickup_to_delivery_p50_ms)}
-          >
-            Riders in the simulation travelled {clock.travel_time_scale}× faster
-            than modelled speed, so the last two are not real travel times.
-          </Result>
+          {timings.map(({ name, ms, tone, note }) => (
+            <Result key={name} name={name} value={duration(ms)}>
+              <span className="timing-bar" data-tone={tone} aria-hidden="true">
+                <i
+                  style={{ width: `${Math.max((ms / longest) * 100, 0.4)}%` }}
+                />
+              </span>
+              {note}
+            </Result>
+          ))}
         </dl>
-        <h3>How it was recorded</h3>
+        <p className="results-note">
+          All bars share one scale, so the long tail stays visible.
+        </p>
+        <h3>Dispatch</h3>
         <dl className="timings">
-          <Result
-            name="Riders that moved"
-            value={String(metrics.riders_moved)}
-          />
           <Result
             name="Offers reordered by surge priority"
             value={String(metrics.reordered_offers)}
           />
           <Result
-            name="Scenario"
-            value={`${scenario.name}, ${scenario.layout} layout, seed ${scenario.seed}`}
-          >
-            {enabled.length > 0 && `Enabled: ${enabled.join(', ')}.`}
-          </Result>
-          <Result
-            name="Recorded on"
-            value={new Date(source.recorded_at).toLocaleDateString('en-GB', {
-              day: 'numeric',
-              month: 'long',
-              year: 'numeric',
-              timeZone: 'UTC',
-            })}
+            name="Riders that moved"
+            value={String(metrics.riders_moved)}
           />
-          <div className="result">
-            <dt>Backend revision</dt>
-            <dd>
-              {source.revision === 'unknown' ? (
-                'Unknown'
-              ) : (
-                <a
-                  className="link mono"
-                  href={`${repository}/commit/${source.revision}`}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  {source.revision.slice(0, 7)}
-                </a>
-              )}
-            </dd>
-          </div>
         </dl>
+        <details className="method">
+          <summary>How it was recorded</summary>
+          <dl className="timings">
+            <Result
+              name="Scenario"
+              value={`${scenario.name}, ${scenario.layout} layout, seed ${scenario.seed}`}
+            >
+              {enabled.length > 0 && `Enabled: ${enabled.join(', ')}.`}
+            </Result>
+            <Result
+              name="Recorded on"
+              value={new Date(source.recorded_at).toLocaleDateString('en-GB', {
+                day: 'numeric',
+                month: 'long',
+                year: 'numeric',
+                timeZone: 'UTC',
+              })}
+            />
+            <div className="result">
+              <dt>Backend revision</dt>
+              <dd>
+                {source.revision === 'unknown' ? (
+                  'Unknown'
+                ) : (
+                  <a
+                    className="link mono"
+                    href={`${repository}/commit/${source.revision}`}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    {source.revision.slice(0, 7)}
+                  </a>
+                )}
+              </dd>
+            </div>
+          </dl>
+          <p className="results-note">{timeline.document.notice}</p>
+        </details>
+        <h3>Repeat the run</h3>
         <div className="command">
           <code tabIndex={0} aria-label="Command to repeat the run">
             {source.reproduce}
@@ -167,13 +199,15 @@ export function ResultsDialog(props: Props) {
             {copied ? 'Copied' : 'Copy'}
           </button>
         </div>
-        <p className="results-note">{timeline.document.notice}</p>
         {ignoredEvents > 0 && (
           <p className="results-note" role="note">
             {plural(ignoredEvents, 'event')} of an unknown type{' '}
             {ignoredEvents === 1 ? 'was' : 'were'} left out of this replay.
           </p>
         )}
+        <p className="section-links">
+          <ProjectLinks className="link" />
+        </p>
       </div>
     </dialog>
   );

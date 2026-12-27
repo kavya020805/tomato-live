@@ -68,6 +68,24 @@ const rows: { name: string; symbol: ReactNode; layer?: keyof Layers }[] = [
     ),
   },
   {
+    name: 'Riders on one spot',
+    symbol: (
+      <>
+        <circle cx="10" cy="10" r="8" fill="var(--tomato)" />
+        <text
+          x="10"
+          y="13.800"
+          textAnchor="middle"
+          fontSize="10.500"
+          fontWeight="600"
+          fill="var(--canvas)"
+        >
+          4
+        </text>
+      </>
+    ),
+  },
+  {
     name: 'Customer',
     layer: 'destinations',
     symbol: (
