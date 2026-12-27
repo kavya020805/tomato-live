@@ -74,7 +74,7 @@ export function SystemState({ demo }: { demo: Demo }) {
           <Fact name="Demo support answers">
             {status
               ? status.features.support_ai
-                ? 'AI-assisted'
+                ? `Up to ${status.support_ai_questions} AI-assisted`
                 : 'Fixed rules'
               : 'Unknown'}
           </Fact>

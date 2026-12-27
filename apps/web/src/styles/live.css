@@ -339,6 +339,10 @@
   gap: 5px;
 }
 
+.answer-evidence {
+  flex-basis: 100%;
+}
+
 /* The log */
 
 .log {
@@ -401,6 +405,23 @@ section > .section-note + .button {
 .sign-in input {
   padding-right: 12px;
   color: var(--text);
+}
+
+/* The sample must never look like the city, whatever is scrolled or folded. */
+.sample-mark {
+  flex: none;
+  padding: 0 7px;
+  border: 1px dashed var(--pickup);
+  border-radius: 3px;
+  color: var(--pickup);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 18px;
+}
+
+.sample-lead h3 {
+  justify-content: flex-start;
+  outline: none;
 }
 
 .swatch {

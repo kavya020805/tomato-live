@@ -69,6 +69,8 @@ export type DemoStatus = {
   session_seconds: number | null;
   max_orders: number;
   features: { batching: boolean; surge: boolean; support_ai: boolean };
+  /** How many questions of one demonstration a hosted model may read. */
+  support_ai_questions: number;
 };
 
 export type SupportAnswer = {

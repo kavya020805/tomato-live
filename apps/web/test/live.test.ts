@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../src/api/http.ts';
 import type { DemoSession, Eta, Order } from '../src/api/types.ts';
@@ -12,7 +13,7 @@ import {
   type RiderState,
 } from '../src/live/model.ts';
 import { load, save, type Saved, type Store } from '../src/live/storage.ts';
-import { errorText, etaText } from '../src/live/text.ts';
+import { errorText, etaText, evidenceText } from '../src/live/text.ts';
 import { modeOf } from '../src/mode.ts';
 
 const at = (second: number) => new Date(Date.UTC(2026, 0, 1, 0, 0, second));
@@ -195,6 +196,21 @@ describe('what people read', () => {
     ).toContain('expired');
   });
 
+  it('names the evidence behind an answer and never an internal tool', () => {
+    expect(evidenceText(['get_order_status', 'get_delivery_eta'])).toBe(
+      'Checked order status, arrival estimate',
+    );
+    const registry = readFileSync(
+      new URL('../../api/src/support/tools.ts', import.meta.url),
+      'utf8',
+    );
+    const tools = registry.match(/(?<=')(get|classify)_\w+(?=')/g)!;
+    expect(new Set(tools).size).toBe(6);
+    for (const name of tools)
+      expect(evidenceText([name])).not.toContain('order record');
+    expect(evidenceText(['get_something_new'])).toBe('Checked order record');
+  });
+
   it('knows the address of each mode', () => {
     expect(
       ['/', '/demo', '/demo/', '/operations', '/else'].map(modeOf),
@@ -259,6 +275,7 @@ describe('a demonstration', () => {
     session_seconds: 1800,
     max_orders: 4,
     features: { batching: false, surge: false, support_ai: false },
+    support_ai_questions: 0,
   };
   type Reply = { status?: number; body: unknown };
   let replies: Record<string, () => Reply | Promise<Reply>>;
