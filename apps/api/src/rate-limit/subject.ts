@@ -34,7 +34,7 @@ export function createSubject(secret: Buffer) {
   const key = createHmac('sha256', secret)
     .update('rate-limit-subject-v1')
     .digest();
-  return (kind: 'actor' | 'ip', value: string) =>
+  return (kind: 'actor' | 'ip' | 'demo', value: string) =>
     createHmac('sha256', key)
       .update(kind + ':' + value)
       .digest()

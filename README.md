@@ -116,6 +116,8 @@ Compose uses `127.0.0.1:5433` for database access and persists data in the `post
 | `RATE_LIMIT_ENABLED`                 | Exact `true` enables [shared request limits](docs/RATE_LIMITING.md). Defaults to `false`.                                  |
 | `RATE_LIMIT_CLEANUP_SECONDS`         | Interval for expired-row cleanup and log summaries, from 5 to 3600 seconds. Defaults to 60.                                |
 | `DEMO_ENABLED`                       | Exact `true` offers [isolated demonstrations](docs/API_CONTRACT.md#demonstrations). Defaults to `false`.                   |
+| `DEMO_SUPPORT_AI_ENABLED`            | Exact `true` lets demonstrations use hosted support within [limits](docs/SUPPORT.md#request-budgets). Defaults to `false`. |
+| `SUPPORT_AI_DAILY_REQUESTS`          | Provider requests a UTC day for everyone. Defaults to 400.                                                                 |
 | `DEMO_SESSION_SECONDS`               | Lifetime of a demonstration from 300 to 3600 seconds. Defaults to 1800.                                                    |
 | `DEMO_MAX_SESSIONS`                  | Demonstrations open at once, from 1 to 100. Defaults to 20.                                                                |
 | `TRUSTED_PROXIES`                    | Comma-separated proxy addresses or CIDR ranges allowed to set `X-Forwarded-For`. Defaults to none.                         |

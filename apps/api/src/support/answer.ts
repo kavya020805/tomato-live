@@ -26,6 +26,9 @@ const assignment = new RegExp(
     `\\b(assigned|allocated|found)\\b.*\\b${rider}\\b|` +
     `\\b(do i have|is there) (a|any) ${rider}\\b`,
 );
+const collection = new RegExp(
+  `^(has|did) (my |the )?${rider} (already )?collect(ed)?\\b`,
+);
 const estimated =
   /\b((estimated|expected|approximate) (time|delivery|arrival)|(delivery|arrival) (time|estimate)|(time|estimate) (of|for) (my |the )?(delivery|arrival|order)|what time (will|should))\b/;
 export function intentFor(question: string): (typeof intents)[number] {
@@ -60,7 +63,8 @@ export function intentFor(question: string): (typeof intents)[number] {
   // Looser phrasings count only when nothing above matched, so they can never
   // change or contradict a question that already resolves.
   const eta = estimated.test(q);
-  if (assignment.test(q)) return eta ? 'UNKNOWN' : 'ORDER_STATUS';
+  if (assignment.test(q) || collection.test(q))
+    return eta ? 'UNKNOWN' : 'ORDER_STATUS';
   return eta ? 'DELIVERY_ETA' : 'UNKNOWN';
 }
 type Delay = ReturnType<typeof classify>;

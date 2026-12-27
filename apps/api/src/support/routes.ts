@@ -7,6 +7,7 @@ import { errorResponse, sendError } from '../http-errors.ts';
 import { etaSchema } from '../eta/schema.ts';
 import { orderStatuses } from '../orders/model.ts';
 import { supportQuery } from '../tracking/state.ts';
+import { clientAddress } from '../rate-limit/limiter.ts';
 import { limited, undecided } from '../rate-limit/schema.ts';
 import type { createInference } from './inference.ts';
 import { evidence } from './evidence.ts';
@@ -123,15 +124,17 @@ export function registerSupport(
           sendError(reply, 404, 'NOT_FOUND', 'Order not found.');
           return;
         }
-        return { facts: evidence(row), demo: row.demo };
+        return { facts: evidence(row), session: row.demo_session };
       };
       const initial = await read();
       if (!initial) return reply;
-      // Anyone can start a demonstration, so none of them may cause a hosted
-      // request. Provider spending has no shared budget to protect it.
-      const result = initial.demo
-        ? undefined
-        : await inference.infer(question, initial.facts);
+      // Demonstrations are public, so they have tighter budgets of their own.
+      const { session } = initial;
+      const result = await inference.infer(
+        question,
+        initial.facts,
+        session ? { session, address: clientAddress(req) } : undefined,
+      );
       // Claims are categories only. Rebind all values, even on provider failure.
       const latest = result?.refresh ? await read() : initial;
       if (!latest) return reply;

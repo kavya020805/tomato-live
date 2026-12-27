@@ -210,7 +210,31 @@ export function supportConfig(env: NodeJS.ProcessEnv) {
     (model !== 'openai/gpt-oss-120b' && model !== 'openai/gpt-oss-20b')
   )
     return invalid;
+  const demoFlag = env.DEMO_SUPPORT_AI_ENABLED ?? 'false';
+  if (demoFlag !== 'true' && demoFlag !== 'false') return invalid;
   try {
+    const dailyRequests = integer(
+      env,
+      'SUPPORT_AI_DAILY_REQUESTS',
+      400,
+      2,
+      10000,
+    );
+    // Requests a day that demonstrations can never use.
+    const reservedRequests = integer(
+      env,
+      'SUPPORT_AI_RESERVED_REQUESTS',
+      200,
+      0,
+      10000,
+    );
+    if (reservedRequests > dailyRequests) return invalid;
+    // Every limit has a ceiling, so no setting makes public use unlimited.
+    const demo = {
+      perSession: integer(env, 'DEMO_SUPPORT_AI_PER_SESSION', 2, 1, 10),
+      perAddressHour: integer(env, 'DEMO_SUPPORT_AI_PER_IP_HOUR', 5, 1, 50),
+      perDay: integer(env, 'DEMO_SUPPORT_AI_PER_DAY', 40, 1, 500),
+    };
     return {
       state: 'enabled',
       model,
@@ -219,6 +243,9 @@ export function supportConfig(env: NodeJS.ProcessEnv) {
       concurrency: integer(env, 'SUPPORT_AI_CONCURRENCY', 4, 1, 32),
       tokens: integer(env, 'SUPPORT_AI_MAX_TOKENS', 512, 128, 1024),
       cooldownMs: integer(env, 'SUPPORT_AI_COOLDOWN_MS', 15000, 1000, 120000),
+      dailyRequests,
+      reservedRequests,
+      demo: demoFlag === 'true' ? demo : null,
     } as const;
   } catch (error) {
     if (error instanceof ConfigError) return invalid;

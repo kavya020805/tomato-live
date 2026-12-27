@@ -1,0 +1,12 @@
+#!/bin/bash
+# Run as root on the provisioned host. Creates, rotates or disables the private
+# administrator. Reads one JSON object from standard input, which holds a
+# password hash and never a password. See ops/operator.ps1.
+set -euo pipefail
+cd /opt/tomato-live
+rev=$(basename "$(readlink current)")
+[[ $rev =~ ^[a-f0-9]{40}$ ]]
+export TOMATO_API_IMAGE=tomato-live-api:$rev
+docker compose --env-file /etc/tomato-live/deploy.env \
+  -f "releases/$rev/compose.production.yaml" \
+  exec -T api node apps/api/dist/identity/provision-operator.js

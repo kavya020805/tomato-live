@@ -90,6 +90,8 @@ An acceptance whose assignment is already committed returns from one snapshot be
 
 The model selects tools and claim categories. It never writes the answer. Tool calls are validated as a complete batch, the facts are read again after inference, and fixed sentences are filled from them. Unknown words, numbers and addresses stop a question from leaving the server. No database connection is held while waiting.
 
+> Phase 13C adds [shared request budgets](SUPPORT.md#request-budgets) and optional hosted answers in demonstrations. It is not deployed. The text below describes the public release.
+
 **Spending has no total limit.** One actor is limited to ten questions a minute, and one API process to four at a time with a 7 second deadline. Anyone can create more actors, so somebody could keep those four places busy. The provider account's own quota is the only total.
 
 This audit considered a shared daily budget with local answers after it is used up. It is the right design, but it needs a migration, new settings and a production release on submission day. The free and immediate protection is a spend limit in the provider console. Demonstrations never reach the provider.

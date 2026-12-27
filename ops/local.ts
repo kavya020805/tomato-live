@@ -13,6 +13,9 @@ const folder = join(root, '.tools', 'local');
 const envFile = join(folder, 'stack.env');
 const command = process.argv[2];
 const address = `http://127.0.0.1:${process.env['LOCAL_PORT'] ?? '8080'}`;
+const image = process.env['LOCAL_IMAGE'] ?? 'tomato-live-api:local';
+/** Hosted support with a scripted model. See ops/local-model.ts. */
+const assisted = process.argv.includes('--assisted');
 const roles = ['ADMIN', 'CUSTOMER', 'RESTAURANT', 'RIDER'];
 
 function run(program: string, args: string[], input?: string) {
@@ -25,7 +28,11 @@ function run(program: string, args: string[], input?: string) {
 const compose = (args: string[], input?: string) =>
   run(
     'docker',
-    ['compose', '--env-file', envFile, '-f', 'compose.local.yaml', ...args],
+    [
+      ...['compose', '--env-file', envFile, '-f', 'compose.local.yaml'],
+      ...(assisted ? ['-f', 'compose.local-assisted.yaml'] : []),
+      ...args,
+    ],
     input,
   );
 
@@ -71,7 +78,7 @@ function up() {
     throw new Error('Build the page first: corepack pnpm web:build');
   // Without a connection, the image of the last start can be used again.
   if (!process.argv.includes('--no-build'))
-    run('docker', ['build', '--quiet', '-t', 'tomato-live-api:local', '.']);
+    run('docker', ['build', '--quiet', '-t', image, '.']);
   compose(['up', '-d', '--wait', 'db']);
   const owner = `postgresql://tomato_owner:${read('POSTGRES_PASSWORD')}@db:5432/tomato_live`;
   const once = (script: string, extra: string[] = []) =>
@@ -121,6 +128,8 @@ else if (command === 'demand') {
   const secret = secrets().get('PAYMENT_WEBHOOK_SECRET')!;
   console.log(`${await createDemand(address, secret)} orders now wait.`);
 } else {
-  console.error('Usage: node ops/local.ts up [--no-build]|demand|down');
+  console.error(
+    'Usage: node ops/local.ts up [--no-build] [--assisted]|demand|down',
+  );
   process.exitCode = 1;
 }

@@ -153,6 +153,12 @@ flowchart LR
 
 See the [client](docs/FRONTEND.md#live-demo) and the [contract](docs/API_CONTRACT.md#demonstrations).
 
+## Phase 13C budgets, preview and operator
+
+- **Hosted questions are charged in PostgreSQL first.** One transaction counts and inserts under an advisory lock, and commits before inference. A failed check admits nothing. See [request budgets](docs/SUPPORT.md#request-budgets).
+- **The operations preview is a file.** It is generated from the real rules, bundled with the page and separate from every live view.
+- **The administrator has no route.** A command inside the API container accepts a password hash on standard input. See [the runbook](docs/DEPLOYMENT.md#private-administrator).
+
 ## Planned system
 
 ```mermaid

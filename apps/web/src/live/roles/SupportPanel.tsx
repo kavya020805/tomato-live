@@ -1,18 +1,18 @@
 import { ArrowUp, BadgeCheck, Sparkles } from 'lucide-react';
 import { useState, type SubmitEvent } from 'react';
-import { wallClock, words } from '../../ui/format.ts';
+import { plural, wallClock, words } from '../../ui/format.ts';
 import type { Demo, Question } from '../Demo.ts';
 import type { LiveOrder } from '../model.ts';
-import { problemText } from '../text.ts';
+import { evidenceText, problemText } from '../text.ts';
 import { useDemo } from '../useDemo.ts';
 import { OrderChoice } from './parts.tsx';
 
 const suggestions = [
   'Where is my order?',
-  'Why is my order late?',
-  'How long will delivery take?',
-  'Has a rider been assigned?',
-  'Has my food been collected?',
+  'Why is my order delayed?',
+  'How much longer will delivery take?',
+  'Has my rider collected the order?',
+  'Is a rider assigned?',
 ];
 
 function Answer({ entry }: { entry: Question }) {
@@ -43,6 +43,11 @@ function Answer({ entry }: { entry: Question }) {
                   : 'No delay found'}
             </span>
             <span className="mono">{wallClock(answer.as_of)}</span>
+            {answer.tools_used.length > 0 && (
+              <span className="answer-evidence">
+                {evidenceText(answer.tools_used)}
+              </span>
+            )}
           </p>
         </>
       ) : (
@@ -86,7 +91,7 @@ export function SupportPanel(props: {
         <OrderChoice demo={demo} />
         <p className="section-note">
           {status?.features.support_ai
-            ? 'A model may read the question. Status, times and delays always come from the order record.'
+            ? `A hosted model may read up to ${plural(status.support_ai_questions, 'question')} of this demonstration. Fixed rules answer the rest. Status, times and delays always come from the order record.`
             : 'This server answers with fixed rules from the order record. No model is used.'}
         </p>
         <div className="suggestions" role="group" aria-label="Suggestions">

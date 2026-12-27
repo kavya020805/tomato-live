@@ -93,12 +93,11 @@ test('delivers a real order, one confirmed step at a time', async ({
   await expect.poll(left, { timeout: 12_000 }).toBeLessThan(first);
 
   await role(page, 'Support');
-  await page
-    .getByRole('button', { name: 'Has a rider been assigned?' })
-    .click();
+  await page.getByRole('button', { name: 'Is a rider assigned?' }).click();
   const answers = page.getByRole('list', { name: 'Answers' });
   await expect(answers).toContainText('rider is assigned');
   await expect(answers).toContainText('Verified rules');
+  await expect(answers).toContainText('Checked order status');
 
   await offered(page, 'Confirm pickup', 45_000);
   await press(page, 'Confirm pickup');

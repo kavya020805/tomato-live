@@ -229,6 +229,19 @@ export function errorText(
   return { title: 'The server refused this', detail: error.message };
 }
 
+const evidenceNames: Record<string, string> = {
+  get_order_status: 'order status',
+  get_order_timeline: 'timeline',
+  get_rider_location: 'rider position',
+  get_delivery_eta: 'arrival estimate',
+  get_dispatch_history: 'dispatch history',
+  classify_delay_reason: 'delay check',
+};
+
+/** Which records an answer was built from, in the words of the page. */
+export const evidenceText = (tools: readonly string[]) =>
+  `Checked ${tools.map((name) => evidenceNames[name] ?? 'order record').join(', ')}`;
+
 /** Riders count as offline after a minute without a position. */
 export const staleAfterMs = 60_000;
 

@@ -135,6 +135,7 @@ test('says so when the server has the demo switched off', async ({ page }) => {
         session_seconds: null,
         max_orders: 0,
         features: { batching: false, surge: false, support_ai: false },
+        support_ai_questions: 0,
       },
     }),
   );

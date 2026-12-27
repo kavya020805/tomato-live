@@ -1,0 +1,12 @@
+# Adds hosted support to the local stack without a hosted model. The real API
+# image runs, and ops/local-model.ts answers in place of the provider.
+services:
+  api:
+    command: [node, /app/ops/local-model.ts]
+    volumes: ['./ops/local-model.ts:/app/ops/local-model.ts:ro']
+    environment:
+      SUPPORT_AI_ENABLED: 'true'
+      GROQ_API_KEY: offline-fixture
+      DEMO_SUPPORT_AI_ENABLED: 'true'
+      # Every test comes from one address.
+      DEMO_SUPPORT_AI_PER_IP_HOUR: '50'

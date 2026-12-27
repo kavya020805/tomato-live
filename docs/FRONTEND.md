@@ -106,6 +106,12 @@ Opening the page writes nothing. **Start live demo** creates three synthetic peo
 
 A visitor sees the figures of their own demonstration. The figures of the city need an ADMIN account. That token stays in memory and is gone after a reload. Both refresh every ten seconds and show their age. Zones are areas of about one kilometre, drawn where their cube meets the ground, so some are triangles. The probes show only what `/health` and `/ready` just answered. The worker has no probe, and the page says so.
 
+### Sample operations
+
+**Explore sample operations** opens a read-only preview without a sign-in. Its evening is invented. [A script](../apps/api/scripts/operations-sample.ts) places synthetic orders and riders and lets the real pressure and delay rules judge them. The result is bundled as `src/operations/sample.json`, and a unit test fails when it no longer matches the rules. The recording could not serve here because its snapshots hold no zone positions.
+
+The preview makes no request, holds no token and offers no action. A `Sample` mark stays on the map and `Not live` in every section. The signed-in view is unchanged.
+
 ## Map
 
 Streets come from [OpenFreeMap](https://openfreemap.org), which is free, needs no key and permits this use. The data is © OpenStreetMap contributors under the ODbL, in the OpenMapTiles schema. The attribution stays visible.

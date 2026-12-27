@@ -162,7 +162,7 @@ A rejected question reads no order evidence and makes no provider call. Four con
 | Provider failure cooldown | One process | Local deterministic answer  |
 | Provider account quota    | Provider    | Cooldown, then local answer |
 
-The allowance bounds each customer. It does not enforce a shared provider budget. Many customers together, or several API processes, can still exhaust the provider's quota.
+The allowance bounds each customer. A separate [request budget](SUPPORT.md#request-budgets) covers all hosted questions together.
 
 ## HTTP behaviour
 

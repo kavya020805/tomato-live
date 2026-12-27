@@ -14,6 +14,7 @@ import {
   selection,
   statusPlan,
 } from '../support/provider.ts';
+import { exhausted, type Reserve } from '../../src/support/budget.ts';
 import { facts } from '../support/facts.ts';
 
 const stage = facts('ACCEPTED', 500);
@@ -25,10 +26,11 @@ const configuration = supportConfig({
   SUPPORT_AI_COOLDOWN_MS: '1000',
   GROQ_MODEL: 'openai/gpt-oss-20b',
 });
+const admit: Reserve = async () => null;
 function fixture(...responses: unknown[]) {
   const bodies: string[] = [];
   const traces: Trace[] = [];
-  const ai = createInference(configuration, {
+  const ai = createInference(configuration, admit, {
     observe: (t) => traces.push(t),
     send: async (url, init) => {
       expect(url).toBe('https://api.groq.com/openai/v1/chat/completions');
@@ -59,12 +61,18 @@ it('disables invalid settings without exposing them or reaching the network', as
     { SUPPORT_AI_MAX_TOKENS: '2048' },
     { SUPPORT_AI_DEADLINE_MS: '1' },
     { SUPPORT_AI_COOLDOWN_MS: '-1' },
+    { SUPPORT_AI_DAILY_REQUESTS: '10001' },
+    { SUPPORT_AI_DAILY_REQUESTS: '10', SUPPORT_AI_RESERVED_REQUESTS: '11' },
+    { DEMO_SUPPORT_AI_ENABLED: 'yes' },
+    { DEMO_SUPPORT_AI_PER_SESSION: '0' },
+    { DEMO_SUPPORT_AI_PER_IP_HOUR: '51' },
+    { DEMO_SUPPORT_AI_PER_DAY: '501' },
   ]) {
     const config = supportConfig({ ...aiEnv, ...bad });
     expect(config).toEqual({ state: 'misconfigured' });
     const send = vi.fn();
     expect(
-      await createInference(config, { send }).infer(question, stage),
+      await createInference(config, admit, { send }).infer(question, stage),
     ).toBeUndefined();
     expect(send).not.toHaveBeenCalled();
   }
@@ -260,7 +268,7 @@ it.each([
 it('cancels round two on the same deadline and rejects excess work immediately', async () => {
   const traces: Trace[] = [];
   const signals: AbortSignal[] = [];
-  const ai = createInference(configuration, {
+  const ai = createInference(configuration, admit, {
     observe: (t) => traces.push(t),
     send: async (_, init) => {
       const signal = init!.signal!;
@@ -340,4 +348,112 @@ it('bounds a quota cooldown even for excessive retry guidance', async () => {
   } finally {
     clock.mockRestore();
   }
+});
+
+const demo = { session: 'a', address: '203.0.113.9' };
+const demoConfiguration = supportConfig({
+  ...aiEnv,
+  DEMO_SUPPORT_AI_ENABLED: 'true',
+});
+
+it('keeps demonstrations local unless they are enabled on their own', async () => {
+  expect(supportConfig(aiEnv)).toMatchObject({
+    dailyRequests: 400,
+    reservedRequests: 200,
+    demo: null,
+  });
+  expect(demoConfiguration).toMatchObject({
+    demo: { perSession: 2, perAddressHour: 5, perDay: 40 },
+  });
+  const reserve = vi.fn(admit);
+  const send = vi.fn();
+  const ai = createInference(supportConfig(aiEnv), reserve, { send });
+  expect(await ai.infer(question, stage, demo)).toBeUndefined();
+  expect(reserve).not.toHaveBeenCalled();
+  expect(send).not.toHaveBeenCalled();
+});
+
+it.each([
+  ['a used-up budget', async () => 'demo_session' as const, 'exhausted'],
+  [
+    'an unavailable budget',
+    async () => Promise.reject(new Error('private database detail')),
+    'unverified',
+  ],
+])(
+  'answers locally without a request or a cooldown for %s',
+  async (_, reserve, outcome) => {
+    const traces: Trace[] = [];
+    const send = vi.fn();
+    let current: Reserve = reserve;
+    const ai = createInference(demoConfiguration, (caller) => current(caller), {
+      send,
+      observe: (t) => traces.push(t),
+    });
+    const result = await ai.infer(question, stage, demo);
+    expect(result).toMatchObject({ plan: undefined, refresh: false });
+    expect(answer(question, bindTools(stage), result?.plan).mode).toBe(
+      'DETERMINISTIC',
+    );
+    expect(send).not.toHaveBeenCalled();
+    expect(traces).toMatchObject([{ outcome, requests: 0, demo: true }]);
+    expect(JSON.stringify(traces)).not.toContain('private');
+    current = admit;
+    send
+      .mockResolvedValueOnce(Response.json(selection()))
+      .mockResolvedValueOnce(Response.json(planning()));
+    expect((await ai.infer(question, stage))?.plan).toBeDefined();
+  },
+);
+
+it('gives all demonstrations together one place and leaves the others free', async () => {
+  const gate = Promise.withResolvers<null>();
+  const traces: Trace[] = [];
+  const ai = createInference(
+    demoConfiguration,
+    (caller) => (caller?.session === 'a' ? gate.promise : admit()),
+    {
+      observe: (t) => traces.push(t),
+      send: async (_, init) =>
+        Response.json(
+          String(init?.body).includes('"tools"') ? selection() : planning(),
+        ),
+    },
+  );
+  const first = ai.infer(question, stage, demo);
+  const other = { ...demo, session: 'b' };
+  await ai.infer(question, stage, other);
+  await ai.infer(question, stage);
+  gate.resolve(null);
+  await first;
+  await ai.infer(question, stage, other);
+  expect(traces.map((t) => [t.demo, t.outcome])).toEqual([
+    [true, 'busy'],
+    [false, 'assisted'],
+    [true, 'assisted'],
+    [true, 'assisted'],
+  ]);
+});
+
+it('weighs every allowance and never lends the reserve to demonstrations', () => {
+  const limits = {
+    dailyRequests: 20,
+    reservedRequests: 10,
+    demo: { perSession: 2, perAddressHour: 5, perDay: 40 },
+  };
+  const none = { provider: 0, demo_day: 0, demo_address: 0, demo_session: 0 };
+  const check = (used: Partial<typeof none>, isDemo = true) =>
+    exhausted({ ...none, ...used }, limits, isDemo);
+  expect(check({})).toBeNull();
+  expect(check({ demo_session: 1, demo_address: 4, demo_day: 39 })).toBeNull();
+  expect(check({ demo_session: 2 })).toBe('demo_session');
+  expect(check({ demo_address: 5 })).toBe('demo_address');
+  expect(check({ demo_day: 40 })).toBe('demo_day');
+  expect(check({ provider: 8 })).toBeNull();
+  // Two requests must fit, not only the first one.
+  expect(check({ provider: 9 })).toBe('provider');
+  expect(check({ provider: 10 }, false)).toBeNull();
+  expect(check({ provider: 18, demo_day: 40 }, false)).toBeNull();
+  expect(check({ provider: 19 }, false)).toBe('provider');
+  expect(exhausted(none, { ...limits, demo: null }, true)).toBe('demo_session');
 });

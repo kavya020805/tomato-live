@@ -1,0 +1,520 @@
+{
+  "synthetic": true,
+  "pressure": {
+    "enabled": true,
+    "as_of": "2026-01-01T00:00:00.000Z",
+    "snapshot_age_seconds": 0,
+    "total_waiting_orders": 11,
+    "unique_available_slots": 11,
+    "online_riders": 9,
+    "zones": [
+      {
+        "zone_id": "1752:5595:2492",
+        "waiting_orders": 1,
+        "due_orders": 1,
+        "online_riders": 2,
+        "effective_available_slots": 3,
+        "oldest_wait_seconds": 10,
+        "pressure_ratio": 0.3333333333333333,
+        "level": "NORMAL",
+        "no_supply": false,
+        "priority_boost_seconds": 0,
+        "center": {
+          "lat": 23.03082,
+          "lng": 72.60895
+        },
+        "polygon": [
+          {
+            "lat": 23.02591,
+            "lng": 72.60408
+          },
+          {
+            "lat": 23.02591,
+            "lng": 72.61432
+          },
+          {
+            "lat": 23.03568,
+            "lng": 72.61302
+          },
+          {
+            "lat": 23.03568,
+            "lng": 72.60992
+          },
+          {
+            "lat": 23.0309,
+            "lng": 72.60342
+          }
+        ]
+      },
+      {
+        "zone_id": "1754:5593:2495",
+        "waiting_orders": 2,
+        "due_orders": 2,
+        "online_riders": 2,
+        "effective_available_slots": 2,
+        "oldest_wait_seconds": 55,
+        "pressure_ratio": 1,
+        "level": "ELEVATED",
+        "no_supply": false,
+        "priority_boost_seconds": 5,
+        "center": {
+          "lat": 23.06029,
+          "lng": 72.58431
+        },
+        "polygon": [
+          {
+            "lat": 23.05523,
+            "lng": 72.57969
+          },
+          {
+            "lat": 23.05523,
+            "lng": 72.58993
+          },
+          {
+            "lat": 23.065,
+            "lng": 72.58863
+          },
+          {
+            "lat": 23.065,
+            "lng": 72.58437
+          },
+          {
+            "lat": 23.06099,
+            "lng": 72.57892
+          }
+        ]
+      },
+      {
+        "zone_id": "1757:5594:2490",
+        "waiting_orders": 3,
+        "due_orders": 3,
+        "online_riders": 1,
+        "effective_available_slots": 1,
+        "oldest_wait_seconds": 130,
+        "pressure_ratio": 3,
+        "level": "HIGH",
+        "no_supply": false,
+        "priority_boost_seconds": 15,
+        "center": {
+          "lat": 23.01126,
+          "lng": 72.55995
+        },
+        "polygon": [
+          {
+            "lat": 23.00637,
+            "lng": 72.55548
+          },
+          {
+            "lat": 23.00637,
+            "lng": 72.56573
+          },
+          {
+            "lat": 23.01614,
+            "lng": 72.56442
+          },
+          {
+            "lat": 23.01614,
+            "lng": 72.55418
+          }
+        ]
+      },
+      {
+        "zone_id": "1761:5591:2493",
+        "waiting_orders": 5,
+        "due_orders": 5,
+        "online_riders": 2,
+        "effective_available_slots": 1,
+        "oldest_wait_seconds": 210,
+        "pressure_ratio": 5,
+        "level": "CRITICAL",
+        "no_supply": false,
+        "priority_boost_seconds": 30,
+        "center": {
+          "lat": 23.04077,
+          "lng": 72.51431
+        },
+        "polygon": [
+          {
+            "lat": 23.03568,
+            "lng": 72.51059
+          },
+          {
+            "lat": 23.03568,
+            "lng": 72.51209
+          },
+          {
+            "lat": 23.04158,
+            "lng": 72.52005
+          },
+          {
+            "lat": 23.04546,
+            "lng": 72.51953
+          },
+          {
+            "lat": 23.04546,
+            "lng": 72.50928
+          }
+        ]
+      }
+    ],
+    "next_after": null
+  },
+  "delays": {
+    "items": [
+      {
+        "order_id": "SIM-0001",
+        "status": "READY",
+        "code": "OFFER_TIMEOUT",
+        "stage": "AWAITING_RIDER",
+        "is_delayed": true,
+        "observed_seconds": 210,
+        "threshold_seconds": 120,
+        "quality": "HEURISTIC",
+        "action": "Review offer rotation",
+        "eta_available": false
+      },
+      {
+        "order_id": "SIM-0002",
+        "status": "READY",
+        "code": "OFFER_TIMEOUT",
+        "stage": "AWAITING_RIDER",
+        "is_delayed": true,
+        "observed_seconds": 150,
+        "threshold_seconds": 120,
+        "quality": "HEURISTIC",
+        "action": "Review offer rotation",
+        "eta_available": true
+      },
+      {
+        "order_id": "SIM-0003",
+        "status": "READY",
+        "code": "DISPATCH_WAIT",
+        "stage": "AWAITING_RIDER",
+        "is_delayed": false,
+        "observed_seconds": 95,
+        "threshold_seconds": 120,
+        "quality": "HEURISTIC",
+        "action": "Monitor dispatch",
+        "eta_available": true
+      },
+      {
+        "order_id": "SIM-0004",
+        "status": "READY",
+        "code": "DISPATCH_WAIT",
+        "stage": "AWAITING_RIDER",
+        "is_delayed": false,
+        "observed_seconds": 60,
+        "threshold_seconds": 120,
+        "quality": "HEURISTIC",
+        "action": "Monitor dispatch",
+        "eta_available": true
+      },
+      {
+        "order_id": "SIM-0005",
+        "status": "READY",
+        "code": "DISPATCH_WAIT",
+        "stage": "AWAITING_RIDER",
+        "is_delayed": false,
+        "observed_seconds": 20,
+        "threshold_seconds": 120,
+        "quality": "HEURISTIC",
+        "action": "Monitor dispatch",
+        "eta_available": true
+      },
+      {
+        "order_id": "SIM-0006",
+        "status": "READY",
+        "code": "OFFER_TIMEOUT",
+        "stage": "AWAITING_RIDER",
+        "is_delayed": true,
+        "observed_seconds": 130,
+        "threshold_seconds": 120,
+        "quality": "HEURISTIC",
+        "action": "Review offer rotation",
+        "eta_available": true
+      },
+      {
+        "order_id": "SIM-0007",
+        "status": "READY",
+        "code": "DISPATCH_WAIT",
+        "stage": "AWAITING_RIDER",
+        "is_delayed": false,
+        "observed_seconds": 70,
+        "threshold_seconds": 120,
+        "quality": "HEURISTIC",
+        "action": "Monitor dispatch",
+        "eta_available": true
+      },
+      {
+        "order_id": "SIM-0008",
+        "status": "READY",
+        "code": "DISPATCH_WAIT",
+        "stage": "AWAITING_RIDER",
+        "is_delayed": false,
+        "observed_seconds": 30,
+        "threshold_seconds": 120,
+        "quality": "HEURISTIC",
+        "action": "Monitor dispatch",
+        "eta_available": true
+      },
+      {
+        "order_id": "SIM-0009",
+        "status": "READY",
+        "code": "DISPATCH_WAIT",
+        "stage": "AWAITING_RIDER",
+        "is_delayed": false,
+        "observed_seconds": 55,
+        "threshold_seconds": 120,
+        "quality": "HEURISTIC",
+        "action": "Monitor dispatch",
+        "eta_available": true
+      },
+      {
+        "order_id": "SIM-0010",
+        "status": "READY",
+        "code": "DISPATCH_WAIT",
+        "stage": "AWAITING_RIDER",
+        "is_delayed": false,
+        "observed_seconds": 15,
+        "threshold_seconds": 120,
+        "quality": "HEURISTIC",
+        "action": "Monitor dispatch",
+        "eta_available": true
+      },
+      {
+        "order_id": "SIM-0011",
+        "status": "READY",
+        "code": "DISPATCH_WAIT",
+        "stage": "AWAITING_RIDER",
+        "is_delayed": false,
+        "observed_seconds": 10,
+        "threshold_seconds": 120,
+        "quality": "HEURISTIC",
+        "action": "Monitor dispatch",
+        "eta_available": true
+      },
+      {
+        "order_id": "SIM-0012",
+        "status": "PLACED",
+        "code": "PAYMENT_PENDING",
+        "stage": "AWAITING_PAYMENT",
+        "is_delayed": null,
+        "observed_seconds": 75,
+        "threshold_seconds": null,
+        "quality": "OBSERVED",
+        "action": "Check settlement evidence",
+        "eta_available": false
+      },
+      {
+        "order_id": "SIM-0013",
+        "status": "PLACED",
+        "code": "WITHIN_ALLOWANCE",
+        "stage": "AWAITING_ACCEPTANCE",
+        "is_delayed": false,
+        "observed_seconds": 40,
+        "threshold_seconds": 90,
+        "quality": "HEURISTIC",
+        "action": "Monitor stage",
+        "eta_available": true
+      },
+      {
+        "order_id": "SIM-0014",
+        "status": "PLACED",
+        "code": "RESTAURANT_ACCEPTANCE_DELAY",
+        "stage": "AWAITING_ACCEPTANCE",
+        "is_delayed": true,
+        "observed_seconds": 140,
+        "threshold_seconds": 90,
+        "quality": "HEURISTIC",
+        "action": "Check restaurant acknowledgement",
+        "eta_available": false
+      },
+      {
+        "order_id": "SIM-0015",
+        "status": "ACCEPTED",
+        "code": "WITHIN_ALLOWANCE",
+        "stage": "PREPARING",
+        "is_delayed": false,
+        "observed_seconds": 180,
+        "threshold_seconds": 480,
+        "quality": "HEURISTIC",
+        "action": "Monitor stage",
+        "eta_available": true
+      },
+      {
+        "order_id": "SIM-0016",
+        "status": "ACCEPTED",
+        "code": "WITHIN_ALLOWANCE",
+        "stage": "PREPARING",
+        "is_delayed": false,
+        "observed_seconds": 320,
+        "threshold_seconds": 480,
+        "quality": "HEURISTIC",
+        "action": "Monitor stage",
+        "eta_available": true
+      },
+      {
+        "order_id": "SIM-0017",
+        "status": "ACCEPTED",
+        "code": "PREPARATION_DELAY",
+        "stage": "PREPARING",
+        "is_delayed": true,
+        "observed_seconds": 560,
+        "threshold_seconds": 480,
+        "quality": "HEURISTIC",
+        "action": "Check preparation progress",
+        "eta_available": false
+      },
+      {
+        "order_id": "SIM-0018",
+        "status": "READY",
+        "code": "WITHIN_ALLOWANCE",
+        "stage": "TO_RESTAURANT",
+        "is_delayed": false,
+        "observed_seconds": 50,
+        "threshold_seconds": 135,
+        "quality": "HEURISTIC",
+        "action": "Monitor stage",
+        "eta_available": true
+      },
+      {
+        "order_id": "SIM-0019",
+        "status": "READY",
+        "code": "WITHIN_ALLOWANCE",
+        "stage": "TO_RESTAURANT",
+        "is_delayed": false,
+        "observed_seconds": 85,
+        "threshold_seconds": 135,
+        "quality": "HEURISTIC",
+        "action": "Monitor stage",
+        "eta_available": true
+      },
+      {
+        "order_id": "SIM-0020",
+        "status": "READY",
+        "code": "PICKUP_DELAY",
+        "stage": "TO_RESTAURANT",
+        "is_delayed": true,
+        "observed_seconds": 190,
+        "threshold_seconds": 135,
+        "quality": "HEURISTIC",
+        "action": "Check collection progress",
+        "eta_available": true
+      },
+      {
+        "order_id": "SIM-0021",
+        "status": "PICKED_UP",
+        "code": "UNKNOWN",
+        "stage": "TO_CUSTOMER",
+        "is_delayed": null,
+        "observed_seconds": 120,
+        "threshold_seconds": null,
+        "quality": "LIMITED",
+        "action": "Review available evidence",
+        "eta_available": true
+      },
+      {
+        "order_id": "SIM-0022",
+        "status": "PICKED_UP",
+        "code": "UNKNOWN",
+        "stage": "TO_CUSTOMER",
+        "is_delayed": null,
+        "observed_seconds": 200,
+        "threshold_seconds": null,
+        "quality": "LIMITED",
+        "action": "Review available evidence",
+        "eta_available": true
+      },
+      {
+        "order_id": "SIM-0023",
+        "status": "PICKED_UP",
+        "code": "UNKNOWN",
+        "stage": "TO_CUSTOMER",
+        "is_delayed": null,
+        "observed_seconds": 260,
+        "threshold_seconds": null,
+        "quality": "LIMITED",
+        "action": "Review available evidence",
+        "eta_available": true
+      },
+      {
+        "order_id": "SIM-0024",
+        "status": "PICKED_UP",
+        "code": "MOVEMENT_STALLED",
+        "stage": "TO_CUSTOMER",
+        "is_delayed": null,
+        "observed_seconds": 40,
+        "threshold_seconds": 25,
+        "quality": "HEURISTIC",
+        "action": "Check recent movement",
+        "eta_available": true
+      },
+      {
+        "order_id": "SIM-0025",
+        "status": "PICKED_UP",
+        "code": "RIDER_OFFLINE",
+        "stage": "TO_CUSTOMER",
+        "is_delayed": null,
+        "observed_seconds": 95,
+        "threshold_seconds": 60,
+        "quality": "HEURISTIC",
+        "action": "Check location connectivity",
+        "eta_available": false
+      }
+    ],
+    "page_counts": [
+      {
+        "code": "OFFER_TIMEOUT",
+        "count": 3
+      },
+      {
+        "code": "DISPATCH_WAIT",
+        "count": 8
+      },
+      {
+        "code": "PAYMENT_PENDING",
+        "count": 1
+      },
+      {
+        "code": "WITHIN_ALLOWANCE",
+        "count": 5
+      },
+      {
+        "code": "RESTAURANT_ACCEPTANCE_DELAY",
+        "count": 1
+      },
+      {
+        "code": "PREPARATION_DELAY",
+        "count": 1
+      },
+      {
+        "code": "PICKUP_DELAY",
+        "count": 1
+      },
+      {
+        "code": "UNKNOWN",
+        "count": 3
+      },
+      {
+        "code": "MOVEMENT_STALLED",
+        "count": 1
+      },
+      {
+        "code": "RIDER_OFFLINE",
+        "count": 1
+      }
+    ],
+    "next_after": null,
+    "as_of": "2026-01-01T00:00:00.000Z"
+  },
+  "deliveries": {
+    "to_restaurant": 3,
+    "to_customer": 5
+  },
+  "fleet": {
+    "free": 4,
+    "partly": 3,
+    "full": 2,
+    "silent": 1
+  }
+}

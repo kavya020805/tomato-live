@@ -162,13 +162,18 @@ export function SignIn(props: Props) {
           </div>
         </form>
       ) : (
-        <button
-          type="button"
-          className="button small"
-          onClick={() => setAsking(true)}
-        >
-          Operator sign-in
-        </button>
+        <>
+          <p className="section-note">
+            Live operations — authorized administrator only.
+          </p>
+          <button
+            type="button"
+            className="button small"
+            onClick={() => setAsking(true)}
+          >
+            Operator sign-in
+          </button>
+        </>
       )}
     </section>
   );

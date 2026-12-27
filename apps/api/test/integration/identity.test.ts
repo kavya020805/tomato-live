@@ -184,6 +184,7 @@ describe('Phase 1 identity with real PostgreSQL and PostGIS', () => {
       '0011_route_tracking',
       '0012_rate_limits',
       '0013_demo_sessions',
+      '0014_ai_reservations',
     ]);
     expect(await migrateToLatest(db)).toEqual({ results: [] });
     const replacement = Object.fromEntries(

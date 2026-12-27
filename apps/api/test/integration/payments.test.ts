@@ -91,6 +91,11 @@ beforeAll(async () => {
     },
     { migrationName: '0012_rate_limits', direction: 'Up', status: 'Success' },
     { migrationName: '0013_demo_sessions', direction: 'Up', status: 'Success' },
+    {
+      migrationName: '0014_ai_reservations',
+      direction: 'Up',
+      status: 'Success',
+    },
   ]);
   expect(upgrade.error).toBeUndefined();
   expect(await migrateToLatest(db)).toEqual({ results: [] });

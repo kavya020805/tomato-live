@@ -82,9 +82,24 @@ The application renders all sentences. The model selects the relevant evidence a
 
 [Runtime settings](DEPLOYMENT.md#optional-hosted-support) default to local operation. Each admitted workflow takes one slot for at most two requests, no retries, with one seven-second abort timer and a 32 KiB streamed response limit per round. Shutdown aborts active calls. Busy or cooling APIs immediately use local support. Transport failures, timeouts and HTTP errors open a cooldown of 15 seconds by default. [Retry-After](https://console.groq.com/docs/rate-limits) can extend the cooldown to two minutes, including quota and throttling responses. Admission resumes automatically. Invalid JSON, unsupported plans and invalid calls fall back on that request. Only a validated two-round workflow yields `AI_ASSISTED`.
 
-Questions from a [demonstration](API_CONTRACT.md#demonstrations) never reach the provider, because anyone can start one. They get the local answer, and `GET /api/demo` reports `support_ai` as false. Ordinary customers, including evaluator actors, keep hosted support.
+### Request budgets
 
-The budget is local to one API instance. Replicas can exhaust a shared provider quota. Optional [request limits](RATE_LIMITING.md#support-and-inference) bound each customer across all APIs. They do not coordinate provider capacity. These controls are independent of database pools, tracking, dispatch, payments and readiness.
+Every hosted question is charged before its first provider request, in one short PostgreSQL transaction that ends before inference starts. It always costs two requests, also when the call fails. The rows in `ai_reservations` hold a time, a request count and, for demonstrations, two keyed digests. They hold no address, question or order, and go after two days. The limits apply across API processes, restarts and new demonstrations.
+
+| Limit                                               | Default | Setting                        |
+| --------------------------------------------------- | ------: | ------------------------------ |
+| Provider requests a UTC day, for everyone           |     400 | `SUPPORT_AI_DAILY_REQUESTS`    |
+| Part of them that demonstrations can never use      |     200 | `SUPPORT_AI_RESERVED_REQUESTS` |
+| Questions of one demonstration                      |       2 | `DEMO_SUPPORT_AI_PER_SESSION`  |
+| Demonstration questions of one address in an hour   |       5 | `DEMO_SUPPORT_AI_PER_IP_HOUR`  |
+| Demonstration questions a UTC day                   |      40 | `DEMO_SUPPORT_AI_PER_DAY`      |
+| Demonstration questions at once, in one API process |       1 | Fixed                          |
+
+Demonstrations stay on fixed rules unless `DEMO_SUPPORT_AI_ENABLED=true`. When a limit is reached, or the budget cannot be checked, nothing is sent and the local answer is labelled `DETERMINISTIC`. The trace names the reason as `exhausted` or `unverified`.
+
+**These are request counts, not a spending cap.** Cost depends on the provider's prices and tokens. Set a limit in the provider console as well. Evaluator accounts are free to create, so somebody could still use up the ordinary share of a day. Answers then come from the local rules.
+
+The concurrency and cooldown are local to one API instance. Optional [request limits](RATE_LIMITING.md#support-and-inference) bound each customer across all APIs. These controls are independent of database pools, tracking, dispatch, payments and readiness.
 
 ## Hosted verification
 

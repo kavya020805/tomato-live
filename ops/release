@@ -29,6 +29,7 @@ GRANT SELECT, INSERT, UPDATE ON actors, rider_profiles, restaurant_profiles,
   dispatch_offers TO tomato_api;
 GRANT SELECT, INSERT, UPDATE ON rider_routes, demo_sessions TO tomato_api;
 GRANT SELECT, INSERT, UPDATE, DELETE ON rate_limits TO tomato_api;
+GRANT SELECT, INSERT, DELETE ON ai_reservations TO tomato_api;
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO tomato_api;
 SQL
 else

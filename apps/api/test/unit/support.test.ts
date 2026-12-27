@@ -27,12 +27,18 @@ it.each([
   ['HAS A RIDER BEEN ASSIGNED', 'ORDER_STATUS'],
   ['Have you found a driver yet?', 'ORDER_STATUS'],
   ['Is there a delivery partner for my order?', 'ORDER_STATUS'],
+  ['Has my rider collected the order?', 'ORDER_STATUS'],
+  ['Is a rider assigned?', 'ORDER_STATUS'],
+  ['Why is my order delayed?', 'DELAY_REASON'],
+  ['How much longer will delivery take?', 'DELIVERY_ETA'],
   // Questions that already resolved keep their meaning.
   ["Why hasn't a rider been assigned?", 'DELAY_REASON'],
   ['When will a rider be assigned?', 'DELIVERY_ETA'],
   ['What time was it delivered?', 'DELIVERY_COMPLETE'],
   // Requests for action, private details or two answers stay unsupported.
   ['Assign a rider to my order', 'UNKNOWN'],
+  ['How much did my rider collect?', 'UNKNOWN'],
+  ['Has another rider collected it?', 'UNKNOWN'],
   ['Has another rider been assigned?', 'UNKNOWN'],
   ['What is the phone number of the assigned rider?', 'UNKNOWN'],
   ['Is a rider assigned and what is the delivery time?', 'UNKNOWN'],
