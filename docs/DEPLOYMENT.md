@@ -303,6 +303,42 @@ nginx -t && systemctl reload nginx
 - SSH is limited by the Lightsail firewall. A changing home or phone address can lock the release client out while the site itself stays up. Adjust the source there and never open it to everyone.
 - The host waits for a reboot after system updates. Plan it, because the site is down for a moment.
 
+## Phase 13C release
+
+Prepared on the branch `feature/phase-13c` and **not deployed**. Requires PowerShell 7.4 or newer, `TOMATO_SSH_KEY` and a reviewed commit on main with passing CI.
+
+1. Install the reviewed `ops/release` and `ops/configure` on the host first. The old `release` lacks the grant on `ai_reservations`, and without it every hosted answer falls back to rules.
+2. Run `./ops/deploy.ps1 -Revision $revision`. It takes a backup and applies migration `0014`, which only adds a table. Demonstrations still use fixed rules.
+3. Run `./ops/deploy.ps1 -Revision $revision -Web`.
+4. Set a spend limit in the provider console. Then enable the demonstrations and restart:
+
+```sh
+/opt/tomato-live/configure DEMO_SUPPORT_AI_ENABLED=true
+/opt/tomato-live/release "$(basename "$(readlink /opt/tomato-live/current)")" restart
+```
+
+5. `GET /api/demo` must report `support_ai: true`. The API log must not contain `Invalid support AI configuration`, because one invalid limit turns hosted support off for everyone.
+6. Ask one demonstration question and look for `AI_ASSISTED`.
+
+To go back, set `DEMO_SUPPORT_AI_ENABLED=false` and restart. For the whole release run `./ops/deploy.ps1 -Revision a469a4fdbd08368223593a7336a1067c370f4ed5 -Rollback`, and again with `-Web`. Migration `0014` can stay.
+
+### Private administrator
+
+No administrator exists in production yet. Install [`ops/operator`](../ops/operator) as `/opt/tomato-live/operator` with mode 750, then run this on the owner's computer from the repository with the pinned Node version:
+
+```powershell
+./ops/operator.ps1 -Action Create
+./ops/operator.ps1 -Action Verify
+```
+
+The password is random and is saved before the account exists, in `$HOME\.tomato-live`, encrypted by Windows for the current user. Only its Argon2id hash reaches the server. Copy it without showing it:
+
+```powershell
+(Import-Clixml "$HOME\.tomato-live\tomato-operations-owner.xml").GetNetworkCredential().Password | Set-Clipboard
+```
+
+`-Action Rotate` replaces the password, and `-Action Disable` ends the account and its open sessions. Never give these credentials to evaluators. The sample preview is for them.
+
 ## SSE and frontend
 
 - Budget one additional session for each API process that serves tracking. Use a direct connection or a verified session-preserving proxy for `LISTEN`. Transaction and statement poolers cannot provide persistent channel subscriptions. If the ordinary `DATABASE_URL` uses a transaction pooler, set `TRACKING_DATABASE_URL` to a verified direct URL for the same database, preserving the TLS configuration above. Standalone workers open no tracking listener.

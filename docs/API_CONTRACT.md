@@ -53,17 +53,17 @@ The 12B additions are optional for clients: each zone also has `center` and `pol
 
 These routes serve the [live demo](FRONTEND.md#live-demo). Apart from the first one they exist only with `DEMO_ENABLED=true` and answer 404 otherwise. The public release has them on. No official route or field changed.
 
-| Method and route                    | Access                    | Result                                                                                                    |
-| ----------------------------------- | ------------------------- | --------------------------------------------------------------------------------------------------------- |
-| `GET /api/demo`                     | Public                    | `enabled`, `session_seconds`, `max_orders` and `features` (`batching`, `surge`, `support_ai`)             |
-| `POST /api/demo/sessions`           | Public, 6 a minute per IP | `201` with one customer, restaurant and rider, each with `id`, `token` and `location`. No body is needed. |
-| `POST /api/demo/orders/:id/payment` | Owning demo CUSTOMER      | `200` with `payment_status` `SUCCEEDED`. Repeating it changes nothing.                                    |
-| `GET /api/demo/operations`          | Any actor of the session  | `pressure` and `delays` in the shapes of the two admin routes, for this session only                      |
-| `POST /api/demo/end`                | Any actor of the session  | `200` with `ended` true. Open orders are cancelled, the rider is released and the tokens stop working.    |
+| Method and route                    | Access                    | Result                                                                                                                |
+| ----------------------------------- | ------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/demo`                     | Public                    | `enabled`, `session_seconds`, `max_orders`, `support_ai_questions` and `features` (`batching`, `surge`, `support_ai`) |
+| `POST /api/demo/sessions`           | Public, 6 a minute per IP | `201` with one customer, restaurant and rider, each with `id`, `token` and `location`. No body is needed.             |
+| `POST /api/demo/orders/:id/payment` | Owning demo CUSTOMER      | `200` with `payment_status` `SUCCEEDED`. Repeating it changes nothing.                                                |
+| `GET /api/demo/operations`          | Any actor of the session  | `pressure` and `delays` in the shapes of the two admin routes, for this session only                                  |
+| `POST /api/demo/end`                | Any actor of the session  | `200` with `ended` true. Open orders are cancelled, the rider is released and the tokens stop working.                |
 
 - The payment route accepts no amount and no event. Ordinary orders and orders of another session answer 404, other roles 403 and finished orders 409.
 - A demo customer can order only from the restaurant of the same session, at most four times (`DEMO_ORDER_LIMIT`). Riders receive offers from their own session only.
-- Support questions from a demonstration are always answered by fixed rules, so `features.support_ai` is false.
+- Support questions from a demonstration are answered by fixed rules unless the server allows hosted support for them. `features.support_ai` and `support_ai_questions` say so. After the [limits](SUPPORT.md#request-budgets) the answer has mode `DETERMINISTIC` and status 200.
 - 503 `DEMO_BUSY` with `Retry-After` means that all places are taken.
 - The three accounts have ordinary roles and no admin access.
 

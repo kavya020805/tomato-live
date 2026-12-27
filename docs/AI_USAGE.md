@@ -1,5 +1,9 @@
 # AI usage log
 
+## 27 December 2026 — Phase 13C
+
+The owner specified the budgets, the preview, the administrator rules and the limits of the work. Claude Code designed and implemented them on a local branch, with tests and documentation. All model answers in tests were scripted. No hosted model was called and nothing was deployed.
+
 ## 27 December 2026 — Phase 13B
 
 The owner specified the audit, its evidence rules and its limits. Claude Code read the source, wrote a separate workflow check over HTTP, traced the one parked rider of the G2 run, changed the simulator, repeated three workloads and wrote the [audit](FINAL_AUDIT.md) with its interview answers. Everything ran in disposable local containers with synthetic data. Production was only read, and no hosted model was called.
