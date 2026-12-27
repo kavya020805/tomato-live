@@ -1,5 +1,9 @@
 # AI usage log
 
+## 27 December 2026 — Phase 13B
+
+The owner specified the audit, its evidence rules and its limits. Claude Code read the source, wrote a separate workflow check over HTTP, traced the one parked rider of the G2 run, changed the simulator, repeated three workloads and wrote the [audit](FINAL_AUDIT.md) with its interview answers. Everything ran in disposable local containers with synthetic data. Production was only read, and no hosted model was called.
+
 ## 27 December 2026 — Phase 13A
 
 The owner specified the release order, the safety limits and the checks, opened SSH access, and approved a temporary admin account for one check. Claude Code traced the acceptance failures, wrote the fixes and release helpers, rehearsed the upgrade locally, deployed over the existing SSH identity and verified the public site. All production data it created was synthetic. One support question reached the hosted model, with two provider requests and 752 tokens.

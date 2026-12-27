@@ -1,8 +1,8 @@
 # Competition results
 
-Measured on 26 December 2026 with the [competition simulator](SIMULATOR.md) in disposable local containers. Every actor, place and payment is synthetic. Production was not contacted.
+Measured on 26 and 27 December 2026 with the [competition simulator](SIMULATOR.md) in disposable local containers. Every actor, place and payment is synthetic. Production was not contacted.
 
-All runs used 2 APIs, 1 worker, PostGIS, rider capacity 2, five-second GPS and every bonus feature. They ran one at a time from a clean tree on Windows 11, Node 24.24.0 and Docker 29.6.2 with 12 CPUs and 8.1 GB. The application code is the same in every run.
+All runs used 2 APIs, 1 worker, PostGIS, rider capacity 2, five-second GPS and every bonus feature. They ran one at a time from a clean tree on Windows 11, Node 24.24.0 and Docker 29.6.2 with 12 CPUs and 8.1 GB. The runs of 26 December share one version of the application. The three of 27 December use the application source that is public now.
 
 ## Reproduce
 
@@ -17,18 +17,39 @@ A run exits nonzero if any order is unaccounted for or any check fails.
 
 ## Summary
 
-| Workload          | Orders | Submitted within | Delivered | Last delivery after first order | Violations | Run and revision                        |
-| ----------------- | -----: | ---------------- | --------: | ------------------------------: | ---------: | --------------------------------------- |
-| G2                |    200 | 60 s             |       200 |                           474 s |          0 | `20261226t133113-78e0df43` at `9040bae` |
-| Competition       |    300 | 120 s            |       300 |                           801 s |          0 | `20261226t133938-dde8da3d` at `9040bae` |
-| Accelerated trips |    300 | 60 s             |       300 |                           105 s |          0 | `20261226t135331-3ced07ce` at `9040bae` |
-| Faults            |     60 | 60 s             |        60 |                           368 s |          0 | `20261226t140441-b7be9973` at `1d3892a` |
+| Workload             | Orders | Submitted within | Delivered | Last delivery after first order | Violations | Run and revision                        |
+| -------------------- | -----: | ---------------- | --------: | ------------------------------: | ---------: | --------------------------------------- |
+| G2, current          |    200 | 60 s             |       200 |                           474 s |          0 | `20261227t155724-3d2e260b` at `9a99813` |
+| G2, first run        |    200 | 60 s             |       200 |                           474 s |          0 | `20261226t133113-78e0df43` at `9040bae` |
+| Competition          |    300 | 120 s            |       300 |                           801 s |          0 | `20261226t133938-dde8da3d` at `9040bae` |
+| Competition, current |    300 | 120 s            |       300 |                           897 s |          0 | `20261227t161114-05d5ea64` at `2786538` |
+| Accelerated trips    |    300 | 60 s             |       300 |                           105 s |          0 | `20261226t135331-3ced07ce` at `9040bae` |
+| Accelerated, current |    300 | 60 s             |       300 |                         107.8 s |          0 | `20261227t160900-d33600a6` at `2786538` |
+| Faults               |     60 | 60 s             |        60 |                           368 s |          0 | `20261226t140441-b7be9973` at `1d3892a` |
 
 G2 and competition ride at 4x travel speed. **The competition workload did not deliver 300 orders within 120 seconds.** Only the accelerated run did, on short synthetic trips.
 
 ## G2
 
-All 100 riders reported GPS throughout. 99 of them received work and moved. One received none, because 200 orders did not need every rider, and stayed in place. Ten batches formed. READY to first offer took 0.14 s at the median and 0.36 s at most.
+The requirement asks for 100 **moving** riders. In the first run all 100 reported GPS, but only 99 moved. One received no order, because 200 orders did not need every rider, and stayed parked.
+
+Riders without work now [patrol near home](SIMULATOR.md#actors) in this profile, and the run fails if any rider never moves. The seed and the orders are the same.
+
+| Riders                         | First run | Current run |
+| ------------------------------ | --------: | ----------: |
+| Reported GPS                   |       100 |         100 |
+| Moved                          |    **99** |     **100** |
+| Received work                  |        99 |          98 |
+| Only patrolled                 |         – |           2 |
+| Shortest distance of any rider |       0 m |     5,208 m |
+
+| State of the current run at 120 s   | Orders |
+| ----------------------------------- | -----: |
+| Submitted, paid, READY and assigned |    200 |
+| Picked up                           |    129 |
+| Delivered                           |     10 |
+
+All 200 orders were delivered, the last one 474 s after the first order. Delivery rides covered 284 km. Patrols covered another 279 km and are counted apart. All 200 customer streams received all 800 lifecycle events, and fifteen batches formed. READY to first offer took 0.14 s at the median and 0.41 s at most. No request was rate limited or slower than 500 ms.
 
 ## 300 orders in 120 seconds
 
@@ -58,11 +79,30 @@ Percentiles describe each stage separately and do not add up. Riding sets the fi
 
 All 300 customer streams received all 1,200 lifecycle events. A location reached the customer's stream in 34 ms at the median and 121 ms at most. Ten batches formed, and surge changed the order of 11 offers. No legitimate request was rate limited. These runs do not show that surge shortens waits or that batching shortens travel.
 
+### Repeated on the current version
+
+Checkout, rider selection and repeated acceptance changed after the first run, so the workload was repeated on 27 December with the same seed. Unit tests and builds ran on the same computer meanwhile, so the latencies are not compared.
+
+| State at exactly 120 s      | First run | Current run |
+| --------------------------- | --------: | ----------: |
+| Submitted, created and paid |       300 |         300 |
+| READY                       |       221 |         221 |
+| Assigned                    |       206 |         205 |
+| Picked up                   |       104 |         103 |
+| Delivered                   |     **6** |       **6** |
+| Last delivery               |     801 s |       897 s |
+
+All 300 orders were delivered, all 100 riders moved, and every one of the 1200 lifecycle events arrived. There was no violation and no rejected legitimate request. The conclusion is the same: 300 orders are submitted within 120 seconds, not delivered.
+
+The last delivery came 95 s later than in the first run. Two orders account for it. They were assigned by 225 s but picked up only at about 780 s, probably because their riders finished other deliveries first. The median delivery time is about the same (307 s and 303 s) and the 95th percentile is lower (638 s and 677 s). READY to first offer was nearly equal (median 0.20 s in both, p95 87 s in both). Small timing differences can change which rider gets which order, and one run each cannot show a trend.
+
 ## Accelerated run
 
 The `throughput` profile tests complete order lifecycles under load. It is not a delivery time estimate. It differs from the competition workload in four ways: trips are short, food is ready at once, travel runs at 10x and orders arrive over 60 seconds. Offer expiry, GPS freshness, rate limits, permissions and capacity are unchanged, and every step still goes through the public API.
 
 All 300 orders were created, paid, offered, accepted, collected and delivered within **105.3 s** of the first order. 97 riders worked and moved, and three received no work.
+
+The run was repeated on 27 December on the current version. It delivered 300 of 300 within **107.8 s** and had no violation. Of the 100 riders, 97 moved.
 
 ## Pickup fairness
 

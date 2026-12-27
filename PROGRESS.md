@@ -1,5 +1,14 @@
 # Project progress
 
+## Phase 13B · final audit · 27 December 2026 IST
+
+- The [final audit](docs/FINAL_AUDIT.md) found no blocker. Its main limit is that the organizer's original brief is not in the repository, so several contract details stay open questions. **Nothing was deployed and production was only read.**
+- **G2 now has 100 moving riders.** In the recorded run one rider got no order and stayed parked. Riders without work patrol near home in the `g2` profile, and a run fails if any rider never moves. The [new run](docs/COMPETITION_RESULTS.md#g2) at `9a99813` delivered 200 of 200 with zero violations. The first result is kept beside it.
+- Both 300-order runs were repeated on the current application, with zero violations. All 300 orders were submitted in 120 seconds, and 6 were delivered by then. The last delivery came at 897 s. The accelerated run delivered all 300 in 107.8 s.
+- A separate script with its own signing and stream parser passed 22 checks against two APIs, a worker and the image of `a469a4f`. They include the real 30 and 60 second limits, races, a killed worker and the isolation of demonstrations.
+- Checks with Node 24.24.0 and pnpm 10.34.10: format, lint, types and both builds, **429 backend unit tests** (two new) and **81 web unit tests**. No server or database code changed. The integration and browser suites passed for `2786538` in [hosted CI](https://github.com/kavya020805/tomato-live/actions/workflows/ci.yml).
+- **Remaining risks** are the ones of Phase 13A, plus storage that grows without an archive. The hosted model needs a spend limit in the provider console.
+
 ## Phase 13A · deployed · 27 December 2026 IST
 
 - **The complete application is public.** [Simulation](https://13.200.89.70/) · [Live demo](https://13.200.89.70/demo) · [Operations](https://13.200.89.70/operations) · [Swagger](https://13.200.89.70/docs). The API and the page run [`a469a4f`](https://github.com/kavya020805/tomato-live/commit/a469a4fdbd08368223593a7336a1067c370f4ed5). Before, the server ran `a0eb353`. Later commits change only the monitor and documentation.

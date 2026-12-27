@@ -6,7 +6,7 @@
 
 The public release runs [`a469a4f`](https://github.com/kavya020805/tomato-live/commit/a469a4fdbd08368223593a7336a1067c370f4ed5) with batching, surge-aware dispatch, rate limits and demonstrations on. Use synthetic data only. Evaluator provisioning is public on this isolated instance. See [Lightsail operations](docs/DEPLOYMENT.md#lightsail-operations) for release, rollback, HTTPS and recovery.
 
-Tomato Live is an order dispatch and live delivery tracking backend for a single city. The Fastify API provides health probes, Swagger, account login, protected identity reads, evaluator provisioning, signed payments, an authenticated order lifecycle and customer SSE tracking backed by PostgreSQL and PostGIS. See the [architecture](ARCHITECTURE.md) and [assessment requirements](docs/REQUIREMENTS.md).
+Tomato Live is an order dispatch and live delivery tracking backend for a single city. The Fastify API provides health probes, Swagger, account login, protected identity reads, evaluator provisioning, signed payments, an authenticated order lifecycle and customer SSE tracking backed by PostgreSQL and PostGIS. See the [architecture](ARCHITECTURE.md), the [assessment requirements](docs/REQUIREMENTS.md) and the [final audit](docs/FINAL_AUDIT.md).
 
 Support answers use the local renderer by default. For hosted tool selection, set `SUPPORT_AI_ENABLED=true` and supply `GROQ_API_KEY` in the ignored local environment or protected runtime settings. The default model is `openai/gpt-oss-120b`. Review [which data leaves the API](docs/SUPPORT.md#hosted-inference) before enabling it. CI uses offline fixtures.
 
@@ -26,7 +26,7 @@ corepack pnpm simulator --profile g2 --all-features --build
 
 It needs the pinned Node version, `corepack pnpm install --frozen-lockfile` and Docker with Linux containers. It needs no `.env`, database or secret. It takes about 8 minutes, prints progress, checks every order against PostgreSQL and exits nonzero on any violation.
 
-Use `--profile competition` for 300 orders over 120 seconds. The [competition results](docs/COMPETITION_RESULTS.md) list measured runs, including how many orders were delivered at 120 seconds and how long the rest took. The [simulator](docs/SIMULATOR.md) uses disposable local containers and cannot target a remote server. The [web client](docs/FRONTEND.md) plays a [recorded run](docs/replay/demo.json).
+Use `--profile competition` for 300 orders over 120 seconds. The [competition results](docs/COMPETITION_RESULTS.md) list measured runs, including how many orders were delivered at 120 seconds and how long the rest took. In the current G2 run all 100 riders moved and all 200 orders were delivered. The [simulator](docs/SIMULATOR.md) uses disposable local containers and cannot target a remote server. The [web client](docs/FRONTEND.md) plays a [recorded run](docs/replay/demo.json).
 
 ## Try it in the browser
 
