@@ -6,6 +6,7 @@ import {
   pressure,
 } from '../../src/surge/policy.ts';
 import { dispatchConfig } from '../../src/config.ts';
+import { footprint } from '../../src/surge/geometry.ts';
 
 it.each([
   [0, 0, 'NORMAL', 0],
@@ -96,4 +97,46 @@ it('validates both flags and refresh boundaries', () => {
   for (const ms of ['1999', '5001', '3.5', 'NaN'])
     expect(() => dispatchConfig({ SURGE_REFRESH_MS: ms })).toThrow();
   expect(() => dispatchConfig({ SURGE_ENABLED: '1' })).toThrow();
+});
+
+it.each([
+  { lat: 23.0337, lng: 72.5569 },
+  { lat: 0.004, lng: 179.9999 },
+  { lat: -41.3, lng: -179.9999 },
+  { lat: 51.5, lng: -0.12 },
+])('outlines the pressure cube around $lat, $lng', (home) => {
+  const zone = (lat: number, lng: number) =>
+    aggregate([{ id: '1', lat, lng, due: true, seconds: 0 }], []).zones[0]!
+      .zone_id;
+  const id = zone(home.lat, home.lng);
+  const { center, polygon } = footprint(id);
+  expect(polygon.length).toBeGreaterThanOrEqual(3);
+  expect(polygon.length).toBeLessThanOrEqual(6);
+  const wrap = (lng: number) => ((((lng + 180) % 360) + 360) % 360) - 180;
+  expect(zone(center.lat, wrap(center.lng))).toBe(id);
+  // Just inside every corner is this zone, and just outside is another one.
+  for (const corner of polygon) {
+    const toward = (share: number) =>
+      zone(
+        center.lat + (corner.lat - center.lat) * share,
+        wrap(center.lng + (corner.lng - center.lng) * share),
+      );
+    expect(toward(0.98)).toBe(id);
+    expect(toward(1.02)).not.toBe(id);
+    expect(Math.abs(corner.lng - center.lng)).toBeLessThan(1);
+  }
+  // Convex and counterclockwise, as map polygons expect.
+  polygon.forEach((a, i) => {
+    const b = polygon[(i + 1) % polygon.length]!,
+      c = polygon[(i + 2) % polygon.length]!;
+    expect(
+      (b.lng - a.lng) * (c.lat - b.lat) - (b.lat - a.lat) * (c.lng - b.lng),
+    ).toBeGreaterThan(0);
+  });
+});
+
+it('gives a grazing cube a centre and no outline', () => {
+  const { center, polygon } = footprint('6371:0:0');
+  expect(polygon).toEqual([]);
+  expect(Math.abs(center.lat)).toBeLessThan(0.1);
 });
