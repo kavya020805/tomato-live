@@ -82,6 +82,8 @@ The application renders all sentences. The model selects the relevant evidence a
 
 [Runtime settings](DEPLOYMENT.md#optional-hosted-support) default to local operation. Each admitted workflow takes one slot for at most two requests, no retries, with one seven-second abort timer and a 32 KiB streamed response limit per round. Shutdown aborts active calls. Busy or cooling APIs immediately use local support. Transport failures, timeouts and HTTP errors open a cooldown of 15 seconds by default. [Retry-After](https://console.groq.com/docs/rate-limits) can extend the cooldown to two minutes, including quota and throttling responses. Admission resumes automatically. Invalid JSON, unsupported plans and invalid calls fall back on that request. Only a validated two-round workflow yields `AI_ASSISTED`.
 
+Questions from a [demonstration](API_CONTRACT.md#demonstrations) never reach the provider, because anyone can start one. They get the local answer, and `GET /api/demo` reports `support_ai` as false. Ordinary customers, including evaluator actors, keep hosted support.
+
 The budget is local to one API instance. Replicas can exhaust a shared provider quota. Optional [request limits](RATE_LIMITING.md#support-and-inference) bound each customer across all APIs. They do not coordinate provider capacity. These controls are independent of database pools, tracking, dispatch, payments and readiness.
 
 ## Hosted verification

@@ -23,6 +23,7 @@ import { startWorker } from '../../src/dispatch/worker.ts';
 import { issueToken } from '../../src/identity/auth.ts';
 import { createLogger } from '../../src/logger.ts';
 import { testEnv } from '../support/config.ts';
+import { withProvider } from '../support/local-provider.ts';
 import { openTracking } from '../support/sse.ts';
 import { postgisImage } from './postgis-image.ts';
 
@@ -350,6 +351,65 @@ it('settles only an order of the caller inside an open demonstration', async () 
   expect((await pay(theirs.customer, foreign)).status).toBe(404);
   expect(await receipts()).toBe(1);
   await expectConsistent();
+});
+
+it('never sends a question from a demonstration to the hosted model', async () => {
+  await withProvider(
+    loadConfig({
+      ...testEnv,
+      DATABASE_URL: pg.getConnectionUri(),
+      ENABLE_EVAL_ENDPOINTS: 'true',
+      DEMO_ENABLED: 'true',
+    }),
+    async ({ base, bodies }) => {
+      const request = async (path: string, actor?: Actor, body?: object) => {
+        const response = await fetch(base + path, {
+          method: body ? 'POST' : 'GET',
+          headers: {
+            ...(actor ? { authorization: 'Bearer ' + actor.token } : {}),
+            ...(body ? { 'content-type': 'application/json' } : {}),
+            'idempotency-key': randomUUID(),
+          },
+          ...(body ? { body: JSON.stringify(body) } : {}),
+        });
+        expect(response.ok).toBe(true);
+        return response.json();
+      };
+      const { features } = await request('/api/demo');
+      expect(features.support_ai).toBe(false);
+      const demo = (await request(
+        '/api/demo/sessions',
+        undefined,
+        {},
+      )) as Session;
+      const real = await request('/api/eval/actors', undefined, {
+        riders: 1,
+        restaurants: 1,
+        customers: 1,
+        near: { lat: 23.0337, lng: 72.5569 },
+        rider_capacity: 2,
+      });
+      const ask = async (customer: Actor, restaurant: Actor) => {
+        const order = await request('/api/orders', customer, {
+          restaurant_id: restaurant.id,
+          total: 100,
+        });
+        return request('/api/support/ask', customer, {
+          order_id: order.id,
+          question: 'Where is my order?',
+        });
+      };
+      expect((await ask(demo.customer, demo.restaurant)).mode).toBe(
+        'DETERMINISTIC',
+      );
+      expect(bodies).toHaveLength(0);
+      // The competition workflow keeps hosted support on the same server.
+      expect((await ask(real.customers[0], real.restaurants[0])).mode).toBe(
+        'AI_ASSISTED',
+      );
+      expect(bodies).toHaveLength(2);
+    },
+  );
 });
 
 it('keeps demonstrations, each other and real actors apart', async () => {

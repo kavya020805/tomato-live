@@ -55,7 +55,8 @@ export function registerDemoStatus(app: FastifyInstance, config: AppConfig) {
     features: {
       batching: !!config.dispatch.batching,
       surge: !!config.dispatch.surge,
-      support_ai: config.supportAI.state === 'enabled',
+      // Demonstrations never reach the hosted model. See support/routes.ts.
+      support_ai: false,
     },
   };
   app.get(

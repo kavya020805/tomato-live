@@ -47,6 +47,7 @@ export function facts(
     id: 'order',
     active: true,
     refund_required: status === 'CANCELLED' && !pending,
+    demo: false,
     receipt: assigned && !missing ? new Date(ago(stale ?? 0)) : null,
     dispatch: {
       offers: expired + Number(!!assigned),

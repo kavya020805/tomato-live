@@ -71,7 +71,7 @@ export function SystemState({ demo }: { demo: Demo }) {
           <Fact name="Surge-aware dispatch">
             {feature(status?.features.surge)}
           </Fact>
-          <Fact name="Support answers">
+          <Fact name="Demo support answers">
             {status
               ? status.features.support_ai
                 ? 'AI-assisted'

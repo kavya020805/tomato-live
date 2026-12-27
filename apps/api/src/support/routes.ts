@@ -123,15 +123,19 @@ export function registerSupport(
           sendError(reply, 404, 'NOT_FOUND', 'Order not found.');
           return;
         }
-        return evidence(row);
+        return { facts: evidence(row), demo: row.demo };
       };
       const initial = await read();
       if (!initial) return reply;
-      const result = await inference.infer(question, initial);
+      // Anyone can start a demonstration, so none of them may cause a hosted
+      // request. Provider spending has no shared budget to protect it.
+      const result = initial.demo
+        ? undefined
+        : await inference.infer(question, initial.facts);
       // Claims are categories only. Rebind all values, even on provider failure.
       const latest = result?.refresh ? await read() : initial;
       if (!latest) return reply;
-      const tools = bindTools(latest);
+      const tools = bindTools(latest.facts);
       const response = answer(question, tools, result?.plan);
       response.tools_used = [
         ...new Set([...(result?.selected ?? []), ...response.tools_used]),

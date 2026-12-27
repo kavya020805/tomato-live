@@ -63,6 +63,7 @@ These routes serve the [live demo](FRONTEND.md#live-demo). Apart from the first 
 
 - The payment route accepts no amount and no event. Ordinary orders and orders of another session answer 404, other roles 403 and finished orders 409.
 - A demo customer can order only from the restaurant of the same session, at most four times (`DEMO_ORDER_LIMIT`). Riders receive offers from their own session only.
+- Support questions from a demonstration are always answered by fixed rules, so `features.support_ai` is false.
 - 503 `DEMO_BUSY` with `Retry-After` means that all places are taken.
 - The three accounts have ordinary roles and no admin access.
 

@@ -72,7 +72,7 @@ test('survives a reload, a full support limit and every screen', async ({
   await expect(strip(page, 'Free rider slots')).toHaveText('0');
   await page.getByRole('button', { name: 'System' }).click();
   await expect(fact(page, 'Database')).toHaveText('Ready');
-  await expect(fact(page, 'Support answers')).toHaveText('Fixed rules');
+  await expect(fact(page, 'Demo support answers')).toHaveText('Fixed rules');
   await page.getByRole('link', { name: 'Live demo' }).click();
   await offered(page, 'Accept order');
 
