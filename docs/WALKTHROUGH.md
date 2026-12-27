@@ -1,5 +1,16 @@
 # Technical walkthrough
 
+## Phase 12B live demonstration
+
+1. **How does the browser use the real API?** Each role calls the same public routes an evaluator would, with its own token, on the same origin. The [guide](FRONTEND.md#live-demo) shows a step as done only after the server has confirmed it.
+2. **Why is the payment signed on the server?** The signing secret would let anyone settle any order. The page therefore sends only an order ID. The server checks that the order belongs to the caller's open demonstration, takes the amount from the database and sends its event through the normal webhook.
+3. **How are demonstrations kept apart?** The server gives three new actors one session ID. Checkout and rider selection compare it, so a demo rider never meets an evaluator's order and the other way round. The figures for the city leave demonstrations out.
+4. **How does an authenticated stream work in a browser?** `EventSource` cannot send a header, and a token in the address would end up in logs. The page reads the response of `fetch` piece by piece, sends `Last-Event-ID` after an interruption, and stops for good after a delivery, a cancellation or a refused token.
+5. **Who enforces the roles?** Only the server. The page hides or disables what is not possible, and the tests send the same requests directly and expect 401, 403, 404 or 409.
+6. **What is the estimate based on?** Distance, speed and stage, and the rider's other order if there is one. It is shown with its range. Without a fresh position the page says why there is no estimate.
+7. **How is support kept to the facts?** The answer comes from the order's own record. If a model is enabled, it only helps to understand the question. The page shows which way was used and never keeps the questions.
+8. **What does the operations map show?** The number of waiting orders and free slots in areas of about one kilometre. A zone's outline follows from its ID, so no address or rider position is sent. A rider near a border counts in several zones, so the size of the fleet is a separate number.
+
 ## Phase 12A web client
 
 1. **How does the replay rebuild the operational state?** A pure reducer applies the recorded events in order, with the same rules as the backend. An offer does not assign a rider, and a placed order does not count as paid. The [client](FRONTEND.md#replay) validates the whole file first and shows an error instead of filling a gap.

@@ -1,5 +1,16 @@
 # Project progress
 
+## Phase 12B · 27 December 2026 IST
+
+- The web client now has [three views](docs/FRONTEND.md): the recorded simulation, a live demo and operations. The live demo takes one order from checkout to delivery through the real API and a separate worker, as customer, restaurant and rider. **Nothing was deployed, and production was not contacted or changed.**
+- [Demonstrations](docs/API_CONTRACT.md#demonstrations) are off by default. Migration `0013` gives each one a session of its own, and checkout, dispatch, pressure and delay reviews respect it. The server signs the mock payment for the caller's own demo order only. Official routes, fields and the evaluator hook did not change.
+- Zones in the pressure answer gained an outline and a centre. Markers and labels in the simulation no longer cover each other, and the results dialog compares its times on one scale.
+- `pnpm local:up` starts the production layout on one computer: Nginx, the API image with the restricted role, a worker and PostGIS. The [deployment notes](docs/DEPLOYMENT.md#phase-12b-web-client-and-demonstrations) list the steps for a real release, including `TRUSTED_PROXIES` and the monitor's root check.
+- Checks with Node 24.24.0 and pnpm 10.34.10: format, lint, types and both builds, **420 backend unit tests**, **281 integration tests**, **81 web unit tests**, **31 browser tests** of the simulation and **11 browser tests** against the local stack. axe found no violation in the views it covers.
+- Tests with real local services: everything in the live demo, payment, dispatch, tracking, isolation, roles, limits and zones. Fixtures replaced only the assisted answer, the switched-off server and the unreachable server in the browser. No hosted model was called.
+- **Known risk.** The 100-request acceptance race returned one 500 again while other test shards and compilers ran on the same laptop. It passed in every other run, including the complete one. The cause is still unconfirmed. The 2 second pool connection limit remains the likely one, and no limit was raised.
+- Not checked: a real phone, a screen reader, browsers other than Chromium, and a hosted model.
+
 ## Phase 12A · 26 December 2026 IST
 
 - The [web client](docs/FRONTEND.md) in `apps/web` plays the checked-in recording on a map of the city: orders, riders, shared deliveries, estimates, pressure and final results. It needs no API and has no live mode. No backend source, route, migration or production setting changed. **Nothing was deployed and production was not contacted.**

@@ -26,16 +26,38 @@ It needs the pinned Node version, `corepack pnpm install --frozen-lockfile` and 
 
 Use `--profile competition` for 300 orders over 120 seconds. The [competition results](docs/COMPETITION_RESULTS.md) list measured runs, including how many orders were delivered at 120 seconds and how long the rest took. The [simulator](docs/SIMULATOR.md) uses disposable local containers and cannot target a remote server. The [web client](docs/FRONTEND.md) plays a [recorded run](docs/replay/demo.json).
 
-## Watch the recorded simulation
+## Try it in the browser
 
-The [web client](docs/FRONTEND.md) replays a recorded run on a map of the city: orders, moving riders, shared deliveries, estimates and dispatch pressure. It needs no API, database or login.
+The [web client](docs/FRONTEND.md) has three views.
+
+| View       | Address       | What it shows                                                                                                |
+| ---------- | ------------- | ------------------------------------------------------------------------------------------------------------ |
+| Simulation | `/`           | A recorded run of 60 orders. Needs no API.                                                                   |
+| Live demo  | `/demo`       | One real order through the real API and worker, played as customer, restaurant and rider. The money is mock. |
+| Operations | `/operations` | Current demand by zone and delays, for your own demo. Operators sign in for the city.                        |
+
+This starts everything as in production: Nginx, the API image, a separate worker and PostGIS. It needs Docker and the pinned Node version, but no `.env` and no key.
+
+```powershell
+corepack pnpm install --frozen-lockfile
+corepack pnpm web:build
+corepack pnpm local:up
+```
+
+Open <http://127.0.0.1:8080>. Choose **Live demo**, then **Start live demo**. Autoplay finishes a delivery in about 80 seconds. `pnpm local:demand` adds waiting orders to the city, and `pnpm local:down` removes the stack and its data. Operators sign in as `demo-admin` with the generated `DEMO_ADMIN_PASSWORD` in the ignored `.tools/local/stack.env`.
+
+The public release predates these views, and nothing here is deployed.
+
+### Only the recorded simulation
+
+The recording shows orders, moving riders, shared deliveries, estimates and dispatch pressure.
 
 ```powershell
 corepack pnpm install --frozen-lockfile
 corepack pnpm web:dev
 ```
 
-Open <http://127.0.0.1:5173>. The recording is synthetic and labelled as such. The client is not deployed.
+Open <http://127.0.0.1:5173>. The recording is synthetic and labelled as such. The other views use the API at `TOMATO_API`, by default `http://127.0.0.1:3000`.
 
 ## Local setup
 
@@ -85,6 +107,9 @@ Compose uses `127.0.0.1:5433` for database access and persists data in the `post
 | `ENABLE_EVAL_ENDPOINTS`              | Exact `true` registers unauthenticated evaluation provisioning. Defaults to `false`.                                       |
 | `RATE_LIMIT_ENABLED`                 | Exact `true` enables [shared request limits](docs/RATE_LIMITING.md). Defaults to `false`.                                  |
 | `RATE_LIMIT_CLEANUP_SECONDS`         | Interval for expired-row cleanup and log summaries, from 5 to 3600 seconds. Defaults to 60.                                |
+| `DEMO_ENABLED`                       | Exact `true` offers [isolated demonstrations](docs/API_CONTRACT.md#demonstrations). Defaults to `false`.                   |
+| `DEMO_SESSION_SECONDS`               | Lifetime of a demonstration from 300 to 3600 seconds. Defaults to 1800.                                                    |
+| `DEMO_MAX_SESSIONS`                  | Demonstrations open at once, from 1 to 100. Defaults to 20.                                                                |
 | `TRUSTED_PROXIES`                    | Comma-separated proxy addresses or CIDR ranges allowed to set `X-Forwarded-For`. Defaults to none.                         |
 | `POSTGRES_USER`, `POSTGRES_DB`       | Compose database initialization. Both default to `tomato_live`                                                             |
 | `POSTGRES_PASSWORD`, `POSTGRES_PORT` | Compose password and published port. Password required, port defaults to `5433`                                            |
@@ -111,7 +136,9 @@ Use `pnpm` directly when the pinned version is active, or prefix it with `corepa
 | `pnpm simulator`        | Run a seeded [workload](docs/SIMULATOR.md) in disposable local Docker containers         |
 | `pnpm simulator:replay` | Export or check a [recorded replay](docs/SIMULATOR.md#frontend-replay)                   |
 | `pnpm web:dev`          | Start the [web client](docs/FRONTEND.md) with the recorded simulation                    |
-| `pnpm web:e2e`          | Build the web client and run its browser tests                                           |
+| `pnpm web:e2e`          | Build the web client and run the browser tests of the recorded simulation                |
+| `pnpm local:up`         | Start the production layout on port 8080                                                 |
+| `pnpm web:live`         | Run the browser tests of the live views against that stack                               |
 | `pnpm check`            | Run format, lint, type, unit and build checks for the API and the web client             |
 
 ### Dispatch
@@ -156,6 +183,8 @@ docker run --rm --network tomato-live_default --env DATABASE_URL --env JWT_SECRE
 | `GET /api/orders/:id`                         | `200` with current state for the owning customer, owning restaurant, assigned rider or admin.        |
 | `GET /api/orders/:id/track`                   | [Authenticated SSE](docs/TRACKING.md) for the owning customer with lifecycle replay, GPS and an ETA. |
 | `POST /api/support/ask`                       | [Support](docs/SUPPORT.md) for the owning customer with `order_id` and `question`.                   |
+| `GET /api/demo`                               | Whether this server offers demonstrations, and which features are on.                                |
+| `/api/demo/*`                                 | [Isolated demonstrations](docs/API_CONTRACT.md#demonstrations) when enabled, otherwise `404`.        |
 | `GET /api/admin/delays`                       | Admin-only delay review with stage, reason and scope filters and a UUID cursor.                      |
 | `POST /api/payments/webhook`                  | Authenticates X-Signature over the original bytes. One settlement per event and per order.           |
 | `POST /api/orders/:id/status`                 | `200` after a permitted transition. `409` for a state conflict.                                      |

@@ -1,5 +1,9 @@
 # AI usage log
 
+## 27 December 2026 — Phase 12B
+
+The owner specified the three views, the isolation and payment rules, the scope and the limits. Claude Code designed and implemented the demonstration backend, the live client, the local stack, the tests and the documentation, and reviewed screenshots of every view. Browser tests ran real deliveries through the local API image, worker and database. The label for an assisted answer was tested with an offline fixture. No hosted model, provider credits or production access were involved.
+
 ## 26 December 2026 — Phase 12A
 
 The owner specified the product direction, visual rules, honesty requirements and limits. Claude Code designed and built the web client, its replay engine, map, tests and documentation, and reviewed screenshots of it in Chromium over several passes. Those reviews and measurements led to changes, including new marker drawing after the first version repainted the whole map for every step. All displayed activity comes from the recorded synthetic run. No hosted model, provider credits or production access were involved.

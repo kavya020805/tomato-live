@@ -47,6 +47,25 @@ The response includes `as_of` in UTC, `snapshot_age_seconds`, `policy_version`, 
 
 Invalid filters return 400, invalid authentication 401, prohibited roles 403 and unavailable, incomplete or stale evidence 503 with `SURGE_UNAVAILABLE`. See the [worked example](SURGE.md#worked-http-example). Thresholds and the operational payload remain provisional.
 
+The 12B additions are optional for clients: each zone also has `center` and `polygon`, the outline of its cube on the ground in WGS 84. They come from the zone ID alone and never from an actor. Orders and riders of demonstrations are left out here and in `GET /api/admin/delays`.
+
+## Demonstrations
+
+These routes serve the [live demo](FRONTEND.md#live-demo). Apart from the first one they exist only with `DEMO_ENABLED=true` and answer 404 otherwise. No official route or field changed.
+
+| Method and route                    | Access                    | Result                                                                                                    |
+| ----------------------------------- | ------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `GET /api/demo`                     | Public                    | `enabled`, `session_seconds`, `max_orders` and `features` (`batching`, `surge`, `support_ai`)             |
+| `POST /api/demo/sessions`           | Public, 6 a minute per IP | `201` with one customer, restaurant and rider, each with `id`, `token` and `location`. No body is needed. |
+| `POST /api/demo/orders/:id/payment` | Owning demo CUSTOMER      | `200` with `payment_status` `SUCCEEDED`. Repeating it changes nothing.                                    |
+| `GET /api/demo/operations`          | Any actor of the session  | `pressure` and `delays` in the shapes of the two admin routes, for this session only                      |
+| `POST /api/demo/end`                | Any actor of the session  | `200` with `ended` true. Open orders are cancelled, the rider is released and the tokens stop working.    |
+
+- The payment route accepts no amount and no event. Ordinary orders and orders of another session answer 404, other roles 403 and finished orders 409.
+- A demo customer can order only from the restaurant of the same session, at most four times (`DEMO_ORDER_LIMIT`). Riders receive offers from their own session only.
+- 503 `DEMO_BUSY` with `Retry-After` means that all places are taken.
+- The three accounts have ordinary roles and no admin access.
+
 ## Implemented identity endpoints
 
 | Method and route        | Request and required access                                                                                              | Responses                                                                                                                                                    |

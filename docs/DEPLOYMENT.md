@@ -241,6 +241,22 @@ The production Compose file passes `SURGE_ENABLED` (default false) and `SURGE_RE
 
 The production Compose file passes `RATE_LIMIT_ENABLED` (default false), `RATE_LIMIT_CLEANUP_SECONDS` (default 60) and `TRUSTED_PROXIES` (default empty). Behind host Nginx the container sees every client as the Docker gateway. Inspect the API's Docker network for its gateway and set `TRUSTED_PROXIES` to that address before enabling limits. Otherwise all public clients share one login and one provisioning allowance. Never list a range that contains clients. Follow the [enabling and rollback steps](RATE_LIMITING.md#enabling). Rotating `JWT_SECRET` also resets allowances. This phase stays local.
 
+## Phase 12B web client and demonstrations
+
+Nothing in this section has been done on the server. `DEMO_ENABLED`, `DEMO_SESSION_SECONDS` and `DEMO_MAX_SESSIONS` pass through the production Compose file. `pnpm local:up` runs the same Nginx locations, image, restricted role and separate worker on one computer.
+
+Enable it in this order. Each step can stay in place if a later one is postponed.
+
+1. Back up, then release normally. Migration `0013` adds `demo_sessions` and a nullable `actors.demo_session_id`. The release script grants the restricted role access to the table.
+2. Find the gateway of the API's Docker network and set `TRUSTED_PROXIES` to that address. Then set `RATE_LIMIT_ENABLED=true`. Demonstrations are public writes, so do not offer them without working limits per client.
+3. Build with `pnpm web:build` from the released commit. Copy `apps/web/dist` to a new directory such as `/var/www/tomato-live/<commit>` and point the `current` symlink at it.
+4. Install `ops/nginx-web.conf` as `/etc/nginx/tomato-live-web.conf` and `ops/nginx.conf` as the site. Run `nginx -t`, then reload. The root now serves the page and no longer redirects to `/docs`.
+5. Change the root check in `ops/monitor-production.ts` in the same step. It still expects the redirect, which is right for the current release.
+6. Set `DEMO_ENABLED=true` on the API. The worker closes expired sessions with or without the flag.
+7. Open the page from outside, finish one demonstration and check that `/api/nope` still answers with the JSON 404.
+
+To go back, set `DEMO_ENABLED=false`, or point `current` at the previous directory. Open sessions still expire, and the worker closes them with the flag off too. Migration `0013` can stay.
+
 ## SSE and frontend
 
 - Budget one additional session for each API process that serves tracking. Use a direct connection or a verified session-preserving proxy for `LISTEN`. Transaction and statement poolers cannot provide persistent channel subscriptions. If the ordinary `DATABASE_URL` uses a transaction pooler, set `TRACKING_DATABASE_URL` to a verified direct URL for the same database, preserving the TLS configuration above. Standalone workers open no tracking listener.

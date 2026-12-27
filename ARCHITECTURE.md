@@ -129,7 +129,29 @@ The [simulator](docs/SIMULATOR.md) is a separate Node process in `apps/api/scrip
 
 ## Phase 12A web client
 
-The [web client](docs/FRONTEND.md) in `apps/web` is a static page that plays the checked-in recording. It shares the repository and the recording format with the backend but no code, process or credential. The production image and the dispatch worker do not contain it. A deterministic timeline rebuilds state at any moment, one animation loop drives the page, and MapLibre draws the city below a canvas with the recorded activity. A bundled OpenStreetMap extract replaces the online streets when they fail. It has no live mode.
+The [web client](docs/FRONTEND.md) in `apps/web` is a static page that plays the checked-in recording. It shares the repository and the recording format with the backend but no code, process or credential. The production image and the dispatch worker do not contain it. A deterministic timeline rebuilds state at any moment, one animation loop drives the page, and MapLibre draws the city below a canvas with the recorded activity. A bundled OpenStreetMap extract replaces the online streets when they fail.
+
+## Phase 12B live client and demonstrations
+
+The page has two more views that use the API on the same origin. Nginx serves the built page, and every API path keeps its own answers.
+
+```mermaid
+flowchart LR
+    Page[Built page] -->|JSON and fetch streams, bearer header| Nginx
+    Nginx --> API[Fastify API]
+    API --> DB[(PostgreSQL)]
+    Worker[Dispatch worker] --> DB
+    API -->|signs a mock event for an eligible demo order| Hook[Normal payment webhook]
+    Hook --> DB
+```
+
+- **Isolation belongs to the server.** Each demonstration has a row in `demo_sessions`, and its actors carry that ID. Checkout refuses a restaurant from another session, and dispatch offers an order only to a rider with the same session ID or, for ordinary orders, none. Evaluator batches are not a boundary and work as before.
+- **The city stays honest.** Pressure and delay reviews leave demonstrations out. A demonstration reads the same calculations for its own session only.
+- **No secret leaves the API.** The payment route takes no amount and returns no signature. It loads the caller's own order, signs an event for the stored total and sends it through the ordinary webhook, so all its checks apply.
+- **Nothing is reserved forever.** Sessions expire after 30 minutes. The worker then cancels open orders with a recorded reason, releases the rider and deactivates the three accounts. Rows stay as history, and no route resets anything else.
+- **Live and recorded state never mix.** The replay engine and the live store are separate and share only presentation.
+
+See the [client](docs/FRONTEND.md#live-demo) and the [contract](docs/API_CONTRACT.md#demonstrations).
 
 ## Planned system
 

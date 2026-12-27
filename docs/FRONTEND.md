@@ -1,11 +1,21 @@
 # Web client
 
-`apps/web` plays the checked-in [recorded simulation](replay/demo.json) on a real map of the city. It needs no API, database, login or key. It never calls production, and it has no live mode.
+`apps/web` has three views on one map of the city.
+
+| View       | Address       | Source                                                                                           |
+| ---------- | ------------- | ------------------------------------------------------------------------------------------------ |
+| Simulation | `/`           | The checked-in [recording](replay/demo.json). Needs no API, login or key.                        |
+| Live demo  | `/demo`       | The real API and worker, with a [session of its own](API_CONTRACT.md#demonstrations).            |
+| Operations | `/operations` | Current demand and delays of your demonstration, or of the city after signing in as an operator. |
 
 ```powershell
 corepack pnpm install --frozen-lockfile
-corepack pnpm web:dev        # http://127.0.0.1:5173
+corepack pnpm web:build
+corepack pnpm local:up       # http://127.0.0.1:8080, everything included
+corepack pnpm web:dev        # http://127.0.0.1:5173, development
 ```
+
+The page calls relative addresses only. In development Vite passes `/api` and the probes to `TOMATO_API`, by default `http://127.0.0.1:3000`. No build variable holds a key.
 
 | Command              | Purpose                                                   |
 | -------------------- | --------------------------------------------------------- |
@@ -13,8 +23,9 @@ corepack pnpm web:dev        # http://127.0.0.1:5173
 | `pnpm web:build`     | Production build in `apps/web/dist`                       |
 | `pnpm web:preview`   | Serve that build on port 4173                             |
 | `pnpm web:typecheck` | Strict TypeScript for source, tests and tools             |
-| `pnpm web:test`      | Unit tests of the replay and the map scene                |
+| `pnpm web:test`      | Unit tests of the replay, live client and map layout      |
 | `pnpm web:e2e`       | Build, then Playwright and axe against the built page     |
+| `pnpm web:live`      | Playwright and axe for the live views on the local stack  |
 | `pnpm web:check`     | Types, unit tests and build. `pnpm check` includes these. |
 
 Install the test browser once with `pnpm --filter @tomato-live/web exec playwright install chromium`.
@@ -33,14 +44,17 @@ flowchart LR
     MapLibre --- Overlay
 ```
 
-| Folder          | Responsibility                                                                         |
-| --------------- | -------------------------------------------------------------------------------------- |
-| `src/replay`    | Types, validation, state, positions, clock and player. No React and no browser layout. |
-| `src/map`       | City style, bundled streets, marker drawing, scene model and camera                    |
-| `src/inspector` | Lists, search, filters and details of orders, riders and shared deliveries             |
-| `src/playback`  | Controls and the timeline chart                                                        |
-| `src/ui`        | Small shared controls, formats and hooks                                               |
-| `src/styles`    | Design tokens and one sheet per area                                                   |
+| Folder           | Responsibility                                                                         |
+| ---------------- | -------------------------------------------------------------------------------------- |
+| `src/replay`     | Types, validation, state, positions, clock and player. No React and no browser layout. |
+| `src/map`        | City style, bundled streets, marker and label layout, drawing and camera               |
+| `src/api`        | Typed requests, errors and the stream reader                                           |
+| `src/live`       | The demonstration, its guide and the panel of each role                                |
+| `src/operations` | Zones, delays, probes and the operator sign-in                                         |
+| `src/inspector`  | Lists, search, filters and details of orders, riders and shared deliveries             |
+| `src/playback`   | Controls and the timeline chart                                                        |
+| `src/ui`         | Small shared controls, formats and hooks                                               |
+| `src/styles`     | Design tokens and one sheet per area                                                   |
 
 The stack is React, Vite and MapLibre GL JS with plain CSS. Tokens are CSS custom properties, and the map reads the same ones. There is no component library, animation library, state library or CSS framework, because nothing here needed one.
 
@@ -68,6 +82,28 @@ The page opens at the first confirmed batch, or the first assignment if there is
 
 **Positions.** Riders reported about every five seconds. Between two reports the marker is drawn on a straight line for smoothness. After a silence of more than 2.5 intervals the rider stays put and moves only during the last interval before the next report, because a waiting rider sends nothing. Direction comes from the current movement, so a rider who stands still shows none. With reduced motion, markers step from report to report.
 
+## Live demo
+
+Opening the page writes nothing. **Start live demo** creates three synthetic people. Their short-lived tokens stay in the storage of this tab. The guide then offers one step at a time, each through the same request as the button in the role's panel.
+
+1. The customer orders with an idempotency key and pays. The [server signs](API_CONTRACT.md#demonstrations) the mock payment.
+2. The restaurant accepts and marks the food ready.
+3. The rider goes online, the separate worker makes an offer, and the rider accepts it.
+4. The rider reports a synthetic position every five seconds, 60 metres apart. The customer's stream receives position and estimate.
+5. The rider collects and delivers. The stream closes, and the server confirms the free slots.
+
+**Autoplay** presses the same buttons and stops at the first problem. The browser's own location is never requested.
+
+- **State.** `Demo.ts` holds one session. Each has its own cancel signal, so a late answer cannot reach the next session. Order state only moves forward, whichever of a response or a stream event comes first.
+- **Reload.** The tab keeps the tokens, order IDs, an unfinished checkout key and the last synthetic position. Everything else is read again. The log of steps starts over.
+- **Requests.** Reads and the keyed checkout are tried three times after a temporary failure. A 429 is never repeated by itself, and the message says how long to wait. A refused token ends the session on the page.
+- **Stream.** One connection for the order on the screen. It resumes after the last event, waits longer after each of eight failures and never reopens for a finished order. Leaving the view closes it.
+- **Privacy.** The customer sees the rider only through the stream, and not after the delivery. The map draws only what the chosen role may know.
+
+## Operations
+
+A visitor sees the figures of their own demonstration. The figures of the city need an ADMIN account. That token stays in memory and is gone after a reload. Both refresh every ten seconds and show their age. Zones are areas of about one kilometre, drawn where their cube meets the ground, so some are triangles. The probes show only what `/health` and `/ready` just answered. The worker has no probe, and the page says so.
+
 ## Map
 
 Streets come from [OpenFreeMap](https://openfreemap.org), which is free, needs no key and permits this use. The data is © OpenStreetMap contributors under the ODbL, in the OpenMapTiles schema. The attribution stays visible.
@@ -77,6 +113,8 @@ Streets come from [OpenFreeMap](https://openfreemap.org), which is free, needs n
 The recording is painted on a canvas above the map. The first version used MapLibre layers. Each rider step then made MapLibre place every street label again, about 95 repaints a second. Now the city is repainted only when the camera moves.
 
 Lines connect stops directly. The recording has no road routes, and the map key says so. Numbers appear only where a confirmed route recommends an order, or where a single order leaves one possible sequence. Completed stops leave the map and stay in the inspector.
+
+Riders and stops that overlap move apart by up to 26 pixels, with a thin line to the true position. Four or more riders on one spot become a number that opens them when clicked. Labels look for a free place, and the selected ones come first. Only the drawing moves, never the data.
 
 The camera moves only after a selection or a button press, and not at all if the selection is already in view. A shared delivery always gets a closer look, because its stops can lie side by side.
 
@@ -126,19 +164,30 @@ Measured on 26 December 2026 with the production build on localhost. The laptop 
 
 With the CPU slowed four times in Chromium, playback at phone size ran between 12 and 32 frames per second in the last runs, and varied widely between earlier ones. That simulation is rough. No real phone was measured.
 
+The live views were measured on 27 December 2026 through local Nginx with software graphics, on the same laptop.
+
+| Measurement                                        | Result                                     |
+| -------------------------------------------------- | ------------------------------------------ |
+| Map ready, first and later loads                   | 1.9 to 4.7 s, then 0.9 to 1.4 s            |
+| Status change until it is on the customer's screen | 57 and 74 ms, including the request        |
+| Heap before and after 48 role changes              | 10.7 and 10.9 MB                           |
+| Heap after ten further changes between two views   | 12.9 MB                                    |
+| Streams during those ten changes                   | 10 closed and 10 opened, never two at once |
+| Script of the live demo and of Operations, gzip    | 8 kB and 5 kB, plus 4 kB shared            |
+| Memory of API, worker and database after the tests | 62, 40 and 179 MiB                         |
+
 ## Tests
 
 Browser tests run on the production build and answer for the tile server, so they never load it. They read the drawn pixels to find markers. Any unexpected console error fails a test. They cover playback, seeking, selection from the map and the list, search, filters, the batch view, the end of the recording, results, six screen sizes, touch, keyboard, reduced motion, missing tiles, missing WebGL and damaged recordings.
+
+The live tests run on the [local stack](DEPLOYMENT.md#phase-12b-web-client-and-demonstrations) with the real API image, worker and database. They deliver one order step by step and one with autoplay at phone size, and cover foreign orders and roles, two sessions side by side, a reload, the support limit, a restart of the proxy, the city's zones, routing, seven screen sizes and axe. Fixtures stand in for an assisted answer, a server without the feature and an unreachable server.
 
 ## Known limitations
 
 - One recording is included, and there is no way to load another in the page.
 - The online streets depend on a public server without a service guarantee.
 - The bundled extract has no small streets and covers only the recorded area.
-- Markers at the same point overlap. The inspector lists each of them.
 - Only Chromium is tested automatically.
-- Nothing is deployed. Hosting the build needs a decision about its address and headers.
-
-## Phase 12B boundary
-
-A live client should produce the same `ReplayState` from API responses and streams, with its own store in place of `Player`. The metrics strip, lists, map scene and overlay depend on that state and not on the clock. Keep live and recorded data in separate stores and label them differently. Live views need authentication, and geographic surge needs zone geometry that this recording does not have.
+- Nothing is deployed. The [deployment notes](DEPLOYMENT.md#phase-12b-web-client-and-demonstrations) list the steps.
+- After a reload the live demo no longer lists earlier steps.
+- The local stack has no model. Assisted answers were checked only with fixtures.
