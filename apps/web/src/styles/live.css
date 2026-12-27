@@ -262,6 +262,11 @@
 
 /* Support */
 
+/* Five roles share the width of a narrow panel, whatever the font. */
+.live .tabs {
+  gap: clamp(6px, 1.2vw, 18px);
+}
+
 .suggestions {
   display: flex;
   flex-wrap: wrap;
@@ -623,6 +628,19 @@ section > .section-note + .button {
   .guide:not(:has(.phases)) .guide-text p {
     -webkit-line-clamp: 3;
     line-clamp: 3;
+  }
+
+  /* One row, so an answer appears without scrolling the sheet. */
+  .suggestions {
+    flex-wrap: nowrap;
+    margin-inline: -14px;
+    padding-inline: 14px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .suggestions .button {
+    flex: none;
   }
 
   .guide-actions .button {

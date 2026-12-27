@@ -169,5 +169,11 @@ test.describe('phone', () => {
     });
     await expect(strip(page, 'Order')).toHaveText('Delivered');
     await offered(page, 'Place another order');
+    // An answer is in sight without scrolling the sheet.
+    await sheet.tap();
+    await role(page, 'Support');
+    await page.getByRole('button', { name: 'Where is my order?' }).tap();
+    await expect(page.locator('.answer')).toBeInViewport({ ratio: 1 });
+    await expect(page.locator('.answer-source')).toBeVisible();
   });
 });
