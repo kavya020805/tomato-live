@@ -1,0 +1,78 @@
+# The production layout on one computer: Nginx serves the built page and passes
+# the API through, and the worker runs on its own. Started by `pnpm local:up`,
+# which creates the secrets. Nothing here is reachable from other machines.
+name: tomato-live-local
+
+x-api: &api
+  image: tomato-live-api:local
+  platform: linux/amd64
+  environment: &environment
+    NODE_ENV: production
+    DATABASE_URL: postgresql://tomato_api:${API_PASSWORD:?Run pnpm local:up}@db:5432/tomato_live
+    JWT_SECRET: ${JWT_SECRET:?Run pnpm local:up}
+    PAYMENT_WEBHOOK_SECRET: ${PAYMENT_WEBHOOK_SECRET:?Run pnpm local:up}
+    SUPPORT_AI_ENABLED: 'false'
+    DISPATCH_WORKER_ENABLED: 'false'
+    ENABLE_EVAL_ENDPOINTS: 'true'
+    DEMO_ENABLED: ${DEMO_ENABLED:-true}
+    BATCHING_ENABLED: 'true'
+    SURGE_ENABLED: 'true'
+    RATE_LIMIT_ENABLED: 'true'
+    TRUSTED_PROXIES: 172.31.250.0/28
+  networks: [local]
+
+services:
+  db:
+    image: postgis/postgis:17-3.7@sha256:09c7e577b69120e6895815344fde4ab2dbf985e499175354c36806dd36a26d28
+    platform: linux/amd64
+    environment:
+      POSTGRES_USER: tomato_owner
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run pnpm local:up}
+      POSTGRES_DB: tomato_live
+    tmpfs: [/var/lib/postgresql/data]
+    healthcheck:
+      test:
+        [
+          CMD-SHELL,
+          'PGPASSWORD="$${POSTGRES_PASSWORD}" psql -X -w -h 127.0.0.1 -U tomato_owner -d tomato_live -Atc "SELECT postgis_lib_version()" > /dev/null',
+        ]
+      interval: 1s
+      timeout: 3s
+      retries: 60
+    networks: [local]
+
+  api:
+    <<: *api
+    depends_on: { db: { condition: service_healthy } }
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3000/ready').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  worker:
+    <<: *api
+    command: [node, apps/api/dist/worker.js]
+    environment:
+      <<: *environment
+      DISPATCH_WORKER_ENABLED: 'true'
+    depends_on: { db: { condition: service_healthy } }
+
+  web:
+    image: nginx:stable-alpine@sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce
+    ports: ['127.0.0.1:${LOCAL_PORT:-8080}:8080']
+    volumes:
+      - ./ops/nginx-local.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./ops/nginx-web.conf:/etc/nginx/tomato-live-web.conf:ro
+      - ./apps/web/dist:/srv/web:ro
+    depends_on: { api: { condition: service_healthy } }
+    networks: [local]
+
+networks:
+  local:
+    ipam:
+      config: [{ subnet: 172.31.250.0/28 }]
