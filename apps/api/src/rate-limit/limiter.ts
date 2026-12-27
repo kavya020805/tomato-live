@@ -27,6 +27,11 @@ function identify(request: FastifyRequest, kind: 'actor' | 'ip') {
       throw new Error('Authentication hook did not set the principal');
     return request.principal.id;
   }
+  return clientAddress(request);
+}
+
+/** The address behind the trusted proxies, in one spelling per client. */
+export function clientAddress(request: FastifyRequest) {
   // A trusted proxy can still relay a malformed forwarded address.
   return (
     normalizeIp(request.ip) ??

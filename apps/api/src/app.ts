@@ -22,6 +22,7 @@ import { registerRoute } from './batching/routes.ts';
 import { registerLocationRoute } from './location/routes.ts';
 import { registerPaymentRoute } from './payments/routes.ts';
 import { registerOrderRoutes } from './orders/routes.ts';
+import { createBudget } from './support/budget.ts';
 import { createInference, type InferenceOptions } from './support/inference.ts';
 import { createLimiter } from './rate-limit/limiter.ts';
 import { registerSurge } from './surge/routes.ts';
@@ -63,10 +64,14 @@ export function createApp(
     options?.database ?? createDatabase(config.databaseUrl, app.log);
   if (config.supportAI.state === 'misconfigured')
     logger.warn('Invalid support AI configuration, using local answers');
-  const inference = createInference(config.supportAI, {
-    observe: (trace) => logger.info({ support: trace }, 'Support inference'),
-    ...options?.inference,
-  });
+  const inference = createInference(
+    config.supportAI,
+    createBudget(database.db, config),
+    {
+      observe: (trace) => logger.info({ support: trace }, 'Support inference'),
+      ...options?.inference,
+    },
+  );
   const tracking = new TrackingGateway(database.db, config.tracking, app.log);
 
   const limits = createLimiter(database.db, config, app.log);

@@ -1,6 +1,7 @@
 import type { AppConfig } from '../config.ts';
 import { definitions, type Name } from './tools.ts';
 import { InvalidOutput, object, planSchema, type Call } from './plan.ts';
+import { requestsPerQuestion } from './budget.ts';
 
 export type Settings = Extract<AppConfig['supportAI'], { state: 'enabled' }>;
 export type Usage = { requests: number; tokens: number };
@@ -67,6 +68,8 @@ export function groq(settings: Settings, send: typeof fetch = fetch): Provider {
     finish: string,
   ) {
     signal.throwIfAborted();
+    // The budget was charged for exactly this many.
+    if (usage.requests >= requestsPerQuestion) throw new InvalidOutput();
     usage.requests++;
     const response = await send(endpoint, {
       method: 'POST',

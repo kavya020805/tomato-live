@@ -1,4 +1,5 @@
 import type { AppConfig } from '../config.ts';
+import type { DemoCaller, Exhausted, Reserve } from './budget.ts';
 import type { Evidence } from './evidence.ts';
 import { groq, ProviderError, type Provider, type Usage } from './groq.ts';
 import {
@@ -41,9 +42,14 @@ type Outcome =
   | 'timeout'
   | 'network'
   | 'invalid'
+  | 'exhausted'
+  | 'unverified'
   | ProviderError['reason'];
 export type Trace = Usage & {
   outcome: Outcome;
+  demo: boolean;
+  /** Which allowance was used up, for outcome `exhausted`. */
+  limit?: Exhausted;
   elapsedMs: number;
   selected: Name[];
   claims: Plan['claims'];
@@ -53,27 +59,35 @@ export type InferenceOptions = {
   observe?: (trace: Trace) => void;
 };
 
+/** Anyone can start a demonstration, so together they hold one place. */
+const demoConcurrency = 1;
+
 export function createInference(
   config: AppConfig['supportAI'],
+  reserve: Reserve,
   options: InferenceOptions = {},
 ) {
   const active = new Set<AbortController>();
+  let demos = 0;
   const provider: Provider | undefined =
     config.state === 'enabled' ? groq(config, options.send) : undefined;
   let closed = false;
   let resumeAt = 0;
-  async function infer(raw: string, facts: Evidence) {
+  async function infer(raw: string, facts: Evidence, demo?: DemoCaller) {
     if (config.state !== 'enabled' || !provider) return;
+    if (demo && !config.demo) return;
     const question = safeQuestion(raw);
     if (!question) return;
     const started = performance.now();
     const tools = bindTools(facts);
     const usage = { requests: 0, tokens: 0 };
-    function finish(outcome: Outcome, plan?: Plan) {
+    function finish(outcome: Outcome, plan?: Plan, limit?: Exhausted) {
       const selected = tools.used();
       options.observe?.({
         ...usage,
         outcome,
+        demo: !!demo,
+        ...(limit ? { limit } : {}),
         elapsedMs: Math.round(performance.now() - started),
         selected,
         claims: plan?.claims ?? [],
@@ -82,12 +96,25 @@ export function createInference(
     }
     if (closed) return finish('shutdown');
     if (started < resumeAt) return finish('cooldown');
-    if (active.size >= config.concurrency) return finish('busy');
+    if (active.size >= config.concurrency || (demo && demos >= demoConcurrency))
+      return finish('busy');
     const controller = new AbortController();
     active.add(controller);
+    if (demo) demos++;
     const timer = setTimeout(() => controller.abort(), config.deadlineMs);
     const context = { question, signal: controller.signal, usage };
     try {
+      // Without a recorded reservation nothing may reach the provider. This
+      // says nothing about the provider, so it opens no cooldown.
+      let limit: Exhausted | null;
+      try {
+        limit = await reserve(demo);
+      } catch {
+        return finish('unverified');
+      }
+      if (limit) return finish('exhausted', undefined, limit);
+      if (controller.signal.aborted)
+        return finish(closed ? 'shutdown' : 'timeout');
       const calls = validateCalls(await provider.select(context));
       const results = new Map<Name, unknown>();
       for (const { name } of calls)
@@ -123,6 +150,7 @@ export function createInference(
     } finally {
       clearTimeout(timer);
       active.delete(controller);
+      if (demo) demos--;
     }
   }
   return {

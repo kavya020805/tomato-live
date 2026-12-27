@@ -71,7 +71,7 @@ interface SupportFields {
   id: string;
   refund_required: boolean;
   receipt: Date | null;
-  demo: boolean;
+  demo_session: string | null;
   dispatch: {
     offers: number;
     expired: number;
@@ -171,7 +171,7 @@ export function supportQuery(scope: TrackingKey | AdminWindow) {
     'orderId' in scope ? [scope] : scope,
     sql`
     , o.id, o.refund_required, l.received_at AS receipt,
-    (SELECT c.demo_session_id IS NOT NULL FROM actors c WHERE c.id = o.customer_id) AS demo,
+    (SELECT c.demo_session_id FROM actors c WHERE c.id = o.customer_id) AS demo_session,
     (SELECT jsonb_build_object(
       'offers', least(count(*), ${offerLimit}),
       'expired', count(*) FILTER (WHERE state = 'EXPIRED' AND n <= ${offerLimit}),

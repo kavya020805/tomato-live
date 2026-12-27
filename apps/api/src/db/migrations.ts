@@ -14,6 +14,7 @@ import * as batching from './0010-batching.ts';
 import * as routeTracking from './0011-route-tracking.ts';
 import * as rateLimits from './0012-rate-limits.ts';
 import * as demoSessions from './0013-demo-sessions.ts';
+import * as aiReservations from './0014-ai-reservations.ts';
 
 const provider: MigrationProvider = {
   async getMigrations() {
@@ -35,6 +36,7 @@ const provider: MigrationProvider = {
       '0011_route_tracking': routeTracking,
       '0012_rate_limits': rateLimits,
       '0013_demo_sessions': demoSessions,
+      '0014_ai_reservations': aiReservations,
     };
   },
 };

@@ -9,8 +9,10 @@ import type { PaymentTables } from '../payments/model.ts';
 import type { DemoTables } from '../demo/model.ts';
 import type { RouteTables } from '../batching/model.ts';
 import type { RateLimitTables } from '../rate-limit/store.ts';
+import type { BudgetTables } from '../support/budget.ts';
 
 export type DatabaseTables = DemoTables &
+  BudgetTables &
   RateLimitTables &
   RouteTables &
   IdentityTables &

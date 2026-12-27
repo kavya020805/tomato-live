@@ -17,6 +17,7 @@ export async function withProvider(
     close: () => Promise<void>;
     fixture: { beforePlan: () => Promise<void>; status: number };
   }) => Promise<void>,
+  ai: NodeJS.ProcessEnv = {},
 ) {
   const fixture = { beforePlan: async () => {}, status: 200 };
   const bodies: string[] = [];
@@ -51,7 +52,11 @@ export async function withProvider(
   const app = createApp(
     {
       ...config,
-      supportAI: supportConfig({ ...aiEnv, SUPPORT_AI_CONCURRENCY: '1' }),
+      supportAI: supportConfig({
+        ...aiEnv,
+        SUPPORT_AI_CONCURRENCY: '1',
+        ...ai,
+      }),
     },
     {
       database,

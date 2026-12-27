@@ -9,8 +9,10 @@ exec 8>.configure.lock
 flock -n 8
 (($#))
 for pair in "$@"; do
-  [[ $pair =~ ^(BATCHING|SURGE|RATE_LIMIT|DEMO|SUPPORT_AI)_ENABLED=(true|false)$ ||
+  [[ $pair =~ ^(BATCHING|SURGE|RATE_LIMIT|DEMO|SUPPORT_AI|DEMO_SUPPORT_AI)_ENABLED=(true|false)$ ||
     $pair =~ ^DEMO_(SESSION_SECONDS|MAX_SESSIONS)=[0-9]{1,4}$ ||
+    $pair =~ ^DEMO_SUPPORT_AI_PER_(SESSION|IP_HOUR|DAY)=[1-9][0-9]{0,2}$ ||
+    $pair =~ ^SUPPORT_AI_(DAILY|RESERVED)_REQUESTS=[0-9]{1,5}$ ||
     $pair =~ ^TRUSTED_PROXIES=[0-9a-f.:]*$ ]] || { echo "Refused ${pair%%=*}" >&2; exit 1; }
 done
 tmp=$(mktemp .deploy.XXXXXXXX)

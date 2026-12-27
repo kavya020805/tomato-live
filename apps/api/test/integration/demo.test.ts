@@ -8,7 +8,7 @@ import { sql } from 'kysely';
 import { afterAll, beforeAll, beforeEach, expect, it } from 'vitest';
 import { reconcile } from '../../scripts/reconcile.ts';
 import { createApp } from '../../src/app.ts';
-import { loadConfig } from '../../src/config.ts';
+import { loadConfig, supportConfig } from '../../src/config.ts';
 import { openDatabase } from '../../src/db/database.ts';
 import { migrateToLatest } from '../../src/db/migrations.ts';
 import {
@@ -22,8 +22,10 @@ import { processOne } from '../../src/dispatch/process.ts';
 import { startWorker } from '../../src/dispatch/worker.ts';
 import { issueToken } from '../../src/identity/auth.ts';
 import { createLogger } from '../../src/logger.ts';
+import { createBudget } from '../../src/support/budget.ts';
 import { testEnv } from '../support/config.ts';
 import { withProvider } from '../support/local-provider.ts';
+import { aiEnv } from '../support/provider.ts';
 import { openTracking } from '../support/sse.ts';
 import { postgisImage } from './postgis-image.ts';
 
@@ -222,6 +224,7 @@ it('offers nothing but its status while the feature is off', async () => {
     session_seconds: 1800,
     max_orders: maxOrdersPerSession,
     features: { batching: true, surge: true, support_ai: false },
+    support_ai_questions: 0,
   });
   // Even an existing demonstration gets nothing from a server without the flag.
   const session = await start();
@@ -353,7 +356,7 @@ it('settles only an order of the caller inside an open demonstration', async () 
   await expectConsistent();
 });
 
-it('never sends a question from a demonstration to the hosted model', async () => {
+it('sends no question from a demonstration to the hosted model by default', async () => {
   await withProvider(
     loadConfig({
       ...testEnv,
@@ -657,6 +660,18 @@ it('works with only the runtime privileges the release grants', async () => {
     const session = await createSession(restricted, 600, 4);
     expect(session).not.toBeNull();
     expect(await endSession(restricted, session!.id)).toBe(true);
+    const ai = supportConfig({ ...aiEnv, DEMO_SUPPORT_AI_ENABLED: 'true' });
+    const reserve = createBudget(restricted, {
+      supportAI: ai,
+      jwtSecret: Buffer.from(testEnv.JWT_SECRET, 'base64url'),
+    });
+    expect(
+      await reserve({ session: session!.id, address: '203.0.113.9' }),
+    ).toBeNull();
+    // Nothing in the runtime ever rewrites what was charged.
+    await expect(
+      sql`UPDATE ai_reservations SET requests = 1`.execute(restricted),
+    ).rejects.toThrow(/permission denied/);
     await expect(
       sql`DELETE FROM demo_sessions`.execute(restricted),
     ).rejects.toThrow(/permission denied/);

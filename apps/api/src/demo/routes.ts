@@ -48,6 +48,9 @@ const errors = {
 
 /** Configuration only, so a client can present itself without probing. */
 export function registerDemoStatus(app: FastifyInstance, config: AppConfig) {
+  const { supportAI } = config;
+  const hosted =
+    config.demo && supportAI.state === 'enabled' ? supportAI.demo : null;
   const status = {
     enabled: !!config.demo,
     session_seconds: config.demo?.seconds ?? null,
@@ -55,9 +58,10 @@ export function registerDemoStatus(app: FastifyInstance, config: AppConfig) {
     features: {
       batching: !!config.dispatch.batching,
       surge: !!config.dispatch.surge,
-      // Demonstrations never reach the hosted model. See support/routes.ts.
-      support_ai: false,
+      support_ai: !!hosted,
     },
+    // How many questions of one demonstration a hosted model may read.
+    support_ai_questions: hosted?.perSession ?? 0,
   };
   app.get(
     '/api/demo',
@@ -75,6 +79,7 @@ export function registerDemoStatus(app: FastifyInstance, config: AppConfig) {
               surge: Type.Boolean(),
               support_ai: Type.Boolean(),
             }),
+            support_ai_questions: Type.Integer(),
           }),
           400: errorResponse,
         },

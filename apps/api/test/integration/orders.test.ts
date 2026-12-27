@@ -127,6 +127,11 @@ describe('orders on real PostgreSQL and PostGIS', () => {
         direction: 'Up',
         status: 'Success',
       },
+      {
+        migrationName: '0014_ai_reservations',
+        direction: 'Up',
+        status: 'Success',
+      },
     ]);
     expect(await migrateToLatest(db)).toEqual({ results: [] });
     await db
