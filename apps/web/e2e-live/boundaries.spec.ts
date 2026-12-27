@@ -79,7 +79,9 @@ test('shows the demand of the city to operators only', async ({
     stackSecret('PAYMENT_WEBHOOK_SECRET'),
   );
   await page.goto('/operations');
-  await expect(page.getByText('No evidence yet')).toBeVisible();
+  await expect(
+    page.getByRole('heading', { name: 'No evidence yet' }),
+  ).toBeVisible();
   await expect(page.getByText(/private to operators/)).toBeVisible();
   await expectAccessible(page, 'visitor');
 
@@ -94,7 +96,9 @@ test('shows the demand of the city to operators only', async ({
   await page.getByLabel('Login').fill('demo-admin');
   await page.getByLabel('Password').fill(stackSecret('DEMO_ADMIN_PASSWORD'));
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-  await expect(page.getByText('The whole city')).toBeVisible();
+  await expect(
+    page.getByRole('heading', { name: 'The whole city' }),
+  ).toBeVisible();
   await expect
     .poll(async () => Number(await strip(page, 'Waiting orders').innerText()))
     .toBeGreaterThanOrEqual(waiting);
@@ -110,14 +114,16 @@ test('shows the demand of the city to operators only', async ({
   await expect(zones).not.toContainText(/customer|restaurant/i);
   await expectAccessible(page, 'demand');
   await page.getByRole('button', { name: 'Delays' }).click();
-  await expect(page.getByText('Reasons')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Reasons' })).toBeVisible();
   await expectAccessible(page, 'delays');
   // Nothing about the operator is stored, so a reload signs out.
   expect(
     await page.evaluate(() => [localStorage.length, sessionStorage.length]),
   ).toEqual([0, 0]);
   await page.reload();
-  await expect(page.getByText('No evidence yet')).toBeVisible();
+  await expect(
+    page.getByRole('heading', { name: 'No evidence yet' }),
+  ).toBeVisible();
 });
 
 test('routes the page and the API on one origin', async ({ request }) => {
