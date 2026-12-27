@@ -14,6 +14,7 @@ Use PowerShell 7.4+ for binary pipelines, Docker Desktop with Linux containers, 
 $revision = git rev-parse HEAD
 ./ops/deploy.ps1 -Revision $revision -VerifyOnly
 ./ops/deploy.ps1 -Revision $revision
+./ops/deploy.ps1 -Revision $revision -Web
 ```
 
 The [release client](../ops/deploy.ps1) checks ancestry against fetched main, builds only committed inputs and streams the tagged linux/amd64 image over SSH when missing. It installs that revision's Compose file under `/opt/tomato-live/releases/<sha>`. The root-owned [release helper](../ops/release) checks the revision label and database health, takes a backup and invokes `node apps/api/dist/db/migrate.js` once with owner credentials. It grants application privileges, replaces only the API with the locally loaded image and checks loopback routes. Windows verifies public probes. Keep previous images, Compose files, the same project name, secrets, TLS configuration and database volume. The active release is linked at `/opt/tomato-live/current`.
@@ -35,7 +36,7 @@ dc up -d --wait db
 dc exec db createuser -U tomato_owner --pwprompt --no-superuser --no-createdb --no-createrole tomato_api
 ```
 
-Install `backup`, `restore-check`, `release` and `check-tls` in `/opt/tomato-live`. Install both service/timer pairs under `/etc/systemd/system`. Run `systemctl daemon-reload` and `systemctl enable --now tomato-backup.timer tomato-tls.timer`. Run the release command after configuring HTTPS.
+Install `backup`, `restore-check`, `release`, `release-web`, `configure` and `check-tls` in `/opt/tomato-live`. Install both service/timer pairs under `/etc/systemd/system`. Run `systemctl daemon-reload` and `systemctl enable --now tomato-backup.timer tomato-tls.timer`. Run the release command after configuring HTTPS.
 
 ### IP certificate and proxy
 
@@ -243,19 +244,32 @@ The production Compose file passes `RATE_LIMIT_ENABLED` (default false), `RATE_L
 
 ## Phase 12B web client and demonstrations
 
-Nothing in this section has been done on the server. `DEMO_ENABLED`, `DEMO_SESSION_SECONDS` and `DEMO_MAX_SESSIONS` pass through the production Compose file. `pnpm local:up` runs the same Nginx locations, image, restricted role and separate worker on one computer.
+`pnpm local:up` runs the same Nginx locations, image, restricted role and separate worker on one computer. On the server, change one thing at a time and check it before the next. Each step can stay in place if a later one is postponed.
 
-Enable it in this order. Each step can stay in place if a later one is postponed.
+1. Release the API with every new switch off. The release helper backs up, migrates and grants.
+2. Set `BATCHING_ENABLED=true`, then `SURGE_ENABLED=true`. Production runs the worker inside the API process, so one setting covers both.
+3. Set `TRUSTED_PROXIES` to the gateway of the API's Docker network and nothing wider. Then set `RATE_LIMIT_ENABLED=true`. Demonstrations are public writes, so do not offer them without working limits per client.
+4. Publish the page with `deploy.ps1 -Web`, install `ops/nginx-web.conf` as `/etc/nginx/tomato-live-web.conf` and `ops/nginx.conf` as the site, run `nginx -t` and reload.
+5. Set `DEMO_ENABLED=true` last. The worker closes expired sessions with or without the flag.
 
-1. Back up, then release normally. Migration `0013` adds `demo_sessions` and a nullable `actors.demo_session_id`. The release script grants the restricted role access to the table.
-2. Find the gateway of the API's Docker network and set `TRUSTED_PROXIES` to that address. Then set `RATE_LIMIT_ENABLED=true`. Demonstrations are public writes, so do not offer them without working limits per client.
-3. Build with `pnpm web:build` from the released commit. Copy `apps/web/dist` to a new directory such as `/var/www/tomato-live/<commit>` and point the `current` symlink at it.
-4. Install `ops/nginx-web.conf` as `/etc/nginx/tomato-live-web.conf` and `ops/nginx.conf` as the site. Run `nginx -t`, then reload. The root now serves the page and no longer redirects to `/docs`.
-5. Change the root check in `ops/monitor-production.ts` in the same step. It still expects the redirect, which is right for the current release.
-6. Set `DEMO_ENABLED=true` on the API. The worker closes expired sessions with or without the flag.
-7. Open the page from outside, finish one demonstration and check that `/api/nope` still answers with the JSON 404.
+[`ops/configure`](../ops/configure) changes these switches and refuses everything else, secrets included. It keeps a dated root-only copy of the previous file. The API reads them at start:
 
-To go back, set `DEMO_ENABLED=false`, or point `current` at the previous directory. Open sessions still expire, and the worker closes them with the flag off too. Migration `0013` can stay.
+```sh
+/opt/tomato-live/configure SURGE_ENABLED=true
+/opt/tomato-live/release "$(basename "$(readlink /opt/tomato-live/current)")" restart
+```
+
+[`ops/release-web`](../ops/release-web) unpacks each build into `/var/www/tomato-live/<sha>`, checks that every file the page names is there and then switches the `current` link in one step. Older builds stay for a rollback. The page is built on the workstation, never on the server.
+
+To go back, use the smallest step that helps:
+
+| Problem             | Step                                                                                                                                        |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| Demonstrations      | `configure DEMO_ENABLED=false`, then restart. Open sessions still expire.                                                                   |
+| Limits, surge       | Set the switch to `false`, then restart.                                                                                                    |
+| The page            | `release-web <previous sha> rollback`, or restore the previous Nginx site.                                                                  |
+| The API             | Set `BATCHING_ENABLED=false`, restart, let active routes finish, then `release <previous sha> rollback`. Migrations `0010`–`0013` can stay. |
+| Stored data is lost | Restore into a separate database and compare first. Never restore over the live one as a reaction to an application error.                  |
 
 ## SSE and frontend
 

@@ -1,0 +1,38 @@
+#!/bin/bash
+# Run as root on the provisioned host. Publishes one build of the page.
+#   release-web <sha> deploy < build.tar    unpack, check and switch
+#   release-web <sha> rollback              switch to a build that is still here
+set -euo pipefail
+umask 022
+base=/var/www/tomato-live
+rev=${1:?full revision}
+action=${2:-deploy}
+[[ $rev =~ ^[a-f0-9]{40}$ && $action =~ ^(deploy|rollback)$ ]]
+install -d -m 0755 "$base"
+cd "$base"
+exec 8>.release.lock
+flock -n 8
+check() {
+  local dir=$1 asset
+  test -s "$dir/index.html" -a -s "$dir/mark.svg"
+  # Every file the page names has to be here before anyone is sent to it.
+  while read -r asset; do test -s "$dir$asset"; done \
+    < <(grep -oE '/assets/[A-Za-z0-9._-]+' "$dir/index.html")
+  grep -qE '/assets/[A-Za-z0-9._-]+\.js' "$dir/index.html"
+}
+if [[ $action == deploy ]]; then
+  test ! -e "$rev"
+  tmp=$(mktemp -d .pending.XXXXXXXX)
+  trap 'rm -rf -- "$tmp"' EXIT
+  tar --no-same-owner --no-same-permissions -xf - -C "$tmp"
+  # Plain files and folders only, readable by Nginx and never executable.
+  [[ -z $(find "$tmp" ! -type f ! -type d) ]]
+  find "$tmp" -type d -exec chmod 755 {} + -o -type f -exec chmod 644 {} +
+  check "$tmp"
+  mv -T -- "$tmp" "$rev"
+  trap - EXIT
+fi
+check "$rev"
+ln -sfn -- "$rev" .next
+mv -T -- .next current
+echo "Serving $(readlink current)"

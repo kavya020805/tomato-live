@@ -6,7 +6,8 @@ exec 8>.release.lock
 flock -n 8
 rev=${1:?full revision}
 action=${2:-deploy}
-[[ $rev =~ ^[a-f0-9]{40}$ && $action =~ ^(deploy|rollback)$ ]]
+# "restart" recreates the API of a released revision with the current settings.
+[[ $rev =~ ^[a-f0-9]{40}$ && $action =~ ^(deploy|rollback|restart)$ ]]
 export TOMATO_API_IMAGE=tomato-live-api:$rev
 file="releases/$rev/compose.production.yaml"
 envfile=/etc/tomato-live/deploy.env

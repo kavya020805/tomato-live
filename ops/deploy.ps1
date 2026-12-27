@@ -4,6 +4,7 @@ param(
     [Parameter(Mandatory)][ValidatePattern('^[0-9a-f]{40}$')][string] $Revision,
     [string] $IdentityFile = $env:TOMATO_SSH_KEY,
     [switch] $Rollback,
+    [switch] $Web,
     [switch] $VerifyOnly
 )
 $ErrorActionPreference = 'Stop'
@@ -28,7 +29,23 @@ try {
         return
     }
 
-    if ($Rollback) {
+    if ($Web) {
+        if ($Rollback) {
+            ssh @options $target "sudo -n /opt/tomato-live/release-web $Revision rollback"
+        } else {
+            # The page is built here, so the small server never runs a compiler.
+            if ((git rev-parse HEAD) -cne $Revision -or (git status --porcelain)) {
+                throw 'Check out the clean revision first'
+            }
+            if ((node --version) -cne "v$((Get-Content .node-version).Trim())") {
+                throw 'Use the pinned Node version'
+            }
+            corepack pnpm install --frozen-lockfile
+            corepack pnpm web:build
+            tar -cf - -C apps/web/dist . |
+                ssh @options $target "sudo -n /opt/tomato-live/release-web $Revision deploy"
+        }
+    } elseif ($Rollback) {
         ssh @options $target "sudo -n /opt/tomato-live/release $Revision rollback"
     } else {
         # Native byte pipelines require PowerShell 7.4+. Never archive the working tree.

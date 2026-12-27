@@ -1,0 +1,30 @@
+#!/bin/bash
+# Run as root on the provisioned host. Changes feature switches, never secrets.
+#   configure SURGE_ENABLED=true [NAME=value ...]
+# Recreate the API afterwards with: release <current sha> restart
+set -euo pipefail
+umask 077
+cd /etc/tomato-live
+exec 8>.configure.lock
+flock -n 8
+(($#))
+for pair in "$@"; do
+  [[ $pair =~ ^(BATCHING|SURGE|RATE_LIMIT|DEMO|SUPPORT_AI)_ENABLED=(true|false)$ ||
+    $pair =~ ^DEMO_(SESSION_SECONDS|MAX_SESSIONS)=[0-9]{1,4}$ ||
+    $pair =~ ^TRUSTED_PROXIES=[0-9a-f.:]*$ ]] || { echo "Refused ${pair%%=*}" >&2; exit 1; }
+done
+tmp=$(mktemp .deploy.XXXXXXXX)
+trap 'rm -f -- "$tmp"' EXIT
+cp -p deploy.env "$tmp"
+for pair in "$@"; do
+  name=${pair%%=*}
+  sed -i "/^$name=/d" "$tmp"
+  [[ -z $(tail -c1 "$tmp") ]] || echo >>"$tmp"
+  echo "$name='${pair#*=}'" >>"$tmp"
+done
+# Nothing except the named settings may differ.
+names=$(printf '%s\n' "$@" | sed 's/=.*//' | paste -sd'|')
+cmp -s <(grep -vE "^($names)=" deploy.env) <(grep -vE "^($names)=" "$tmp")
+cp -p deploy.env "deploy.env.$(date -u +%Y%m%dT%H%M%SZ)"
+mv -T -- "$tmp" deploy.env
+printf 'Set %s\n' "$@"
