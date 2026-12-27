@@ -112,7 +112,7 @@ pnpm simulator --cleanup <run-id>
 
 Phase 11A ran `competition` with a 60 second window. Add `--arrival-seconds 60` to repeat it.
 
-Every profile uses capacity two, two API containers and one worker. Movement, service times, GPS cadence and polling are the same in every feature configuration, and in every profile except `throughput`. Counts, layout, arrival and preparation patterns can be overridden. Invalid or unreasonable values are refused before Docker starts.
+Every profile uses capacity two, two API containers and one worker. Movement, service times, GPS cadence and polling are the same in every feature configuration. Two profiles change movement: `throughput` rides at 10x, and in `g2` riders without work patrol near home. Counts, layout, arrival and preparation patterns can be overridden. Invalid or unreasonable values are refused before Docker starts.
 
 ### Geography and seeds
 
@@ -158,7 +158,7 @@ sequenceDiagram
 
 - **Customers** create the order, open a stream, pay, and read their own order. The payment step stands in for the provider and signs the exact bytes it sends. `--replays` repeats some checkouts, payments and acceptances on purpose. The repeat must return the same order, a recognized replay or the same assignment.
 - **Restaurants** have no listing endpoint in the contract, so they work from known order IDs. Each reads the order with its own token before accepting it. Cooking times are assumptions of the scenario and say nothing about real kitchens.
-- **Riders** report GPS, poll offers every two seconds while they have a free slot, and accept what they see. They learn about lost work only from the API. An idle rider returns to its starting area.
+- **Riders** report GPS, poll offers every two seconds while they have a free slot, and accept what they see. They learn about lost work only from the API. An idle rider returns to its starting area. With `--patrol-meters`, set to 200 by `g2`, it keeps cruising between seeded points within that distance of home until it accepts an offer. Patrol distance is reported apart from delivery travel.
 - **Cancellations** rotate between the customer after payment, the restaurant after acceptance and an admin after READY. Each must request a refund review.
 
 Requests share a limit of 32 in flight. All waiting uses one timer queue. A request that times out, loses its connection or gets a 5xx or 429 is retried up to three times, and a 429 waits for `Retry-After`. These are still counted, and any of them fails a healthy run.
@@ -223,19 +223,19 @@ At the terminal event, the collector compares the final sequence with the events
 
 ## Metrics
 
-| Group     | Definition                                                                                         |
-| --------- | -------------------------------------------------------------------------------------------------- |
-| HTTP      | Start of one attempt to its parsed response. Time spent waiting for a concurrency slot is excluded |
-| Stages    | READY to offer, offer to acceptance, acceptance to pickup, pickup to delivery, all from PostgreSQL |
-| Capacity  | Part of the READY to offer wait during which every slot of the fleet was taken. A lower bound      |
-| Fairness  | Independent stop choices, those changed by age, and the five longest pickup waits                  |
-| Fleet     | Riders that reported, that moved, and that stayed idle because no work reached them                |
-| Tracking  | Request start to decoded frame on one monotonic clock                                              |
-| Batches   | Confirmed routes and completed shared deliveries from PostgreSQL                                   |
-| Surge     | Reordered offers from worker logs, and zone levels from the admin endpoint                         |
-| Limits    | Allowed and rejected totals from API log summaries, separated from deliberate probes               |
-| Resources | Docker samples every ten seconds and session samples every two. Short peaks can be missed          |
-| Outliers  | Requests over 500 ms with the duration that the API logged, event loop stalls and slow connections |
+| Group     | Definition                                                                                           |
+| --------- | ---------------------------------------------------------------------------------------------------- |
+| HTTP      | Start of one attempt to its parsed response. Time spent waiting for a concurrency slot is excluded   |
+| Stages    | READY to offer, offer to acceptance, acceptance to pickup, pickup to delivery, all from PostgreSQL   |
+| Capacity  | Part of the READY to offer wait during which every slot of the fleet was taken. A lower bound        |
+| Fairness  | Independent stop choices, those changed by age, and the five longest pickup waits                    |
+| Fleet     | Riders that reported, moved, only patrolled or stayed idle, and the distance of the least active one |
+| Tracking  | Request start to decoded frame on one monotonic clock                                                |
+| Batches   | Confirmed routes and completed shared deliveries from PostgreSQL                                     |
+| Surge     | Reordered offers from worker logs, and zone levels from the admin endpoint                           |
+| Limits    | Allowed and rejected totals from API log summaries, separated from deliberate probes                 |
+| Resources | Docker samples every ten seconds and session samples every two. Short peaks can be missed            |
+| Outliers  | Requests over 500 ms with the duration that the API logged, event loop stalls and slow connections   |
 
 Percentiles use the nearest rank. Each series keeps at most 10,000 observations through uniform sampling and reports the exact count. Intentional duplicates are included in latency and excluded from errors.
 

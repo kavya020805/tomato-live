@@ -86,6 +86,13 @@ describe('configuration', () => {
       seed: 17,
       features: { batching: true, surge: true, rateLimits: true },
     });
+    // G2 asks for 100 moving riders, so none may wait in place.
+    expect(config('--profile', 'g2')).toMatchObject({
+      riders: 100,
+      orders: 200,
+      patrolMeters: 200,
+    });
+    expect(config('--profile', 'competition').patrolMeters).toBe(0);
     expect(config('--orders', '4', '--surge')).toMatchObject({
       orders: 4,
       features: { batching: false, surge: true, rateLimits: false },
@@ -123,6 +130,7 @@ describe('configuration', () => {
         '--support',
       ],
       ...['--riders', '12', '--arrival', 'burst', '--no-tracking'],
+      ...['--patrol-meters', '50'],
     );
     const args = reproduction(original).split(' ').slice(2);
     expect(config(...args)).toEqual(original);

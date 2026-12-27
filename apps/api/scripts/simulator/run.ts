@@ -310,8 +310,15 @@ function fleetActivity(riders: Rider[]) {
     riders: riders.length,
     reported_gps: count((r) => r.activity.reports > 0),
     moved: count((r) => r.activity.moved > 0),
+    /** Straight lines between confirmed reports, for the rider that moved least. */
+    least_moved_meters: Math.round(
+      Math.min(...riders.map((r) => r.activity.meters)),
+    ),
     assigned_work: count((r) => r.assignments > 0),
     idle_without_work: count((r) => !r.assignments && !r.activity.moved),
+    patrolled_without_work: count(
+      (r) => !r.assignments && r.activity.moved > 0,
+    ),
     assigned_but_never_moved: count(
       (r) => r.assignments > 0 && !r.activity.moved,
     ),
@@ -631,6 +638,12 @@ export async function simulate(context: RunContext) {
   const fleet = fleetActivity(riders);
   if (status === 'completed' && fleet.reported_gps !== config.riders)
     failures.push(`riders without GPS: ${config.riders - fleet.reported_gps}`);
+  if (
+    status === 'completed' &&
+    config.patrolMeters &&
+    fleet.moved !== config.riders
+  )
+    failures.push(`riders that never moved: ${config.riders - fleet.moved}`);
   if (fleet.assigned_but_never_moved)
     failures.push(
       `assigned riders that never moved: ${fleet.assigned_but_never_moved}`,

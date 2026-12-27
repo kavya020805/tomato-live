@@ -40,6 +40,8 @@ export interface SimulatorConfig {
   timeScale: number;
   /** Modelled seconds before newer collections may no longer go first. */
   overdueSeconds: number;
+  /** Riders without work cruise this far around their home. Zero parks them. */
+  patrolMeters: number;
   concurrency: number;
   /** Wall-clock moment of the demand checkpoint. Zero skips it. */
   checkpointSeconds: number;
@@ -66,6 +68,7 @@ const base = {
   pollMs: 2000,
   timeScale: 4,
   overdueSeconds: 600,
+  patrolMeters: 0,
   concurrency: 32,
   checkpointSeconds: 120,
   adminSeconds: 5,
@@ -76,8 +79,9 @@ const base = {
 } as const;
 
 // Counts, arrival windows and geography. Everything else is shared, so a
-// profile never changes the movement or service assumptions. The one exception
-// is throughput, whose shorter synthetic trips are its stated purpose.
+// profile never changes the movement or service assumptions. There are two
+// exceptions. Throughput exists for its shorter synthetic trips, and g2 asks for
+// a fleet that moves, so its riders cruise while they wait for an offer.
 export const profiles = {
   smoke: {
     ...base,
@@ -117,6 +121,7 @@ export const profiles = {
     restaurants: 10,
     customers: 200,
     orders: 200,
+    patrolMeters: 200,
     arrivalSeconds: 60,
     maxRuntimeSeconds: 1500,
     replays: 10,
@@ -193,6 +198,7 @@ const ranges = {
   pollMs: [500, 10000],
   timeScale: [1, 20],
   overdueSeconds: [0, 7200],
+  patrolMeters: [0, 1000],
   concurrency: [1, 64],
   checkpointSeconds: [0, 3600],
   maxRuntimeSeconds: [10, 7200],
@@ -263,6 +269,7 @@ const options = {
   'poll-ms': { type: 'string' },
   'time-scale': { type: 'string' },
   'overdue-seconds': { type: 'string' },
+  'patrol-meters': { type: 'string' },
   'checkpoint-seconds': { type: 'string' },
   concurrency: { type: 'string' },
   'max-runtime': { type: 'string' },
@@ -289,6 +296,7 @@ export const usage = `Usage: pnpm simulator --profile <${Object.keys(profiles).j
   --preparation <${preparations.join('|')}>
   --gps-seconds <n>  --poll-ms <n>  --time-scale <n>  --concurrency <n>
   --overdue-seconds <n>      Modelled age that stops newer collections (0 = off)
+  --patrol-meters <n>        How far riders without work cruise from home (0 = park)
   --checkpoint-seconds <n>   Demand checkpoint after the first arrival (0 = off)
   --max-runtime <seconds>    Stop and report after this long
   --no-tracking              Skip customer SSE streams
@@ -353,6 +361,7 @@ export function parseCommand(argv: string[]): Command {
     pollMs: number(values['poll-ms'], defaults.pollMs),
     timeScale: number(values['time-scale'], defaults.timeScale),
     overdueSeconds: number(values['overdue-seconds'], defaults.overdueSeconds),
+    patrolMeters: number(values['patrol-meters'], defaults.patrolMeters),
     checkpointSeconds: number(
       values['checkpoint-seconds'],
       defaults.checkpointSeconds,
@@ -414,6 +423,7 @@ export function reproduction(config: SimulatorConfig) {
     ['poll-ms', 'pollMs'],
     ['time-scale', 'timeScale'],
     ['overdue-seconds', 'overdueSeconds'],
+    ['patrol-meters', 'patrolMeters'],
     ['checkpoint-seconds', 'checkpointSeconds'],
     ['concurrency', 'concurrency'],
     ['max-runtime', 'maxRuntimeSeconds'],

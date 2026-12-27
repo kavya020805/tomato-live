@@ -43,6 +43,18 @@ function polar(origin: Point, bearing: number, meters: number) {
   return offset(origin, Math.sin(bearing) * meters, Math.cos(bearing) * meters);
 }
 
+/** Seeded places for one waiting rider to cruise to, all within the radius. */
+export function patrol(
+  seed: number,
+  rider: number,
+  home: Point,
+  radius: number,
+) {
+  const random = generator(seed, 1000 + rider);
+  return () =>
+    polar(home, random() * 2 * Math.PI, radius * (0.5 + random() / 2));
+}
+
 export type CancelStage = 'customer' | 'restaurant' | 'admin';
 export interface OrderSpec {
   alias: string;

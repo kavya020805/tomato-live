@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { parseCommand } from '../../scripts/simulator/config.ts';
-import { createScenario, offset } from '../../scripts/simulator/scenario.ts';
+import {
+  createScenario,
+  offset,
+  patrol,
+} from '../../scripts/simulator/scenario.ts';
+import { meters } from '../../src/batching/planner.ts';
 import { driveRider, type VirtualOrder } from '../support/virtual-rider.ts';
 
 const settings = (overdueSeconds: number) => ({
@@ -10,6 +15,42 @@ const settings = (overdueSeconds: number) => ({
   overdueSeconds,
 });
 const [off, on] = [settings(0), settings(600)];
+
+describe('waiting riders', () => {
+  const home = { lat: 23, lng: 72 };
+  const work: VirtualOrder[] = [
+    {
+      alias: 'late',
+      offeredAt: 60_000,
+      pickup: offset(home, 300, 0),
+      delivery: offset(home, 300, 80),
+    },
+  ];
+
+  it('park at home unless the run asks them to patrol', async () => {
+    const ride = await driveRider(on, home, work);
+    expect(ride.metrics.get('meters.patrol')).toBe(0);
+  });
+
+  it('patrol near home and still take the first offer', async () => {
+    const cruising = { ...on, seed: 17, patrolMeters: 200 };
+    const ride = await driveRider(cruising, home, work);
+    // A minute of cruising is far more than GPS noise.
+    expect(ride.metrics.get('meters.patrol')).toBeGreaterThan(200);
+    expect(ride.activity.meters).toBeGreaterThan(200);
+    expect(ride.at('late', 'assigned')).toBeLessThan(63_000);
+    expect(ride.finishedAt).toBeGreaterThan(ride.at('late', 'assigned'));
+    const again = await driveRider(cruising, home, work);
+    expect(again.finishedAt).toBe(ride.finishedAt);
+
+    const next = patrol(17, 3, home, 200);
+    for (let i = 0; i < 50; i++) {
+      const distance = meters(home, next());
+      expect(distance).toBeGreaterThan(95);
+      expect(distance).toBeLessThan(205);
+    }
+  });
+});
 
 describe('pickup fairness', () => {
   it('shortens the longest wait of the Phase 11A competition run', async () => {

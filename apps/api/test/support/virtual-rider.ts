@@ -20,7 +20,8 @@ export async function driveRider(
   config: Pick<
     SimulatorConfig,
     'timeScale' | 'overdueSeconds' | 'pollMs' | 'gpsSeconds'
-  >,
+  > &
+    Partial<Pick<SimulatorConfig, 'seed' | 'patrolMeters'>>,
   home: Point,
   orders: VirtualOrder[],
   capacity = 2,
@@ -121,6 +122,7 @@ export async function driveRider(
     log.find((entry) => entry.order === order && entry.stage === stage)!.at;
   return {
     metrics,
+    activity: rider.activity,
     finishedAt: now,
     at,
     pickupWait: (order: string) =>

@@ -1,4 +1,4 @@
-import type { Point } from '../../src/batching/planner.ts';
+import { meters, type Point } from '../../src/batching/planner.ts';
 import { ignoreStopped } from './client.ts';
 import {
   chooseStop,
@@ -10,6 +10,7 @@ import {
   type Stop,
   type Task,
 } from './movement.ts';
+import { patrol } from './scenario.ts';
 import type { OrderRecord, World } from './world.ts';
 
 export interface RiderActor {
@@ -43,7 +44,7 @@ export class Rider {
   private revision = 0;
   private reported: Point | undefined;
   /** Confirmed reports, and those that show a new position. */
-  readonly activity = { reports: 0, moved: 0, lastReceivedAt: '' };
+  readonly activity = { reports: 0, moved: 0, meters: 0, lastReceivedAt: '' };
 
   constructor(world: World, actor: RiderActor) {
     this.world = world;
@@ -93,8 +94,10 @@ export class Rider {
         if (
           reported &&
           (reported.lat !== point.lat || reported.lng !== point.lng)
-        )
+        ) {
           activity.moved++;
+          activity.meters += meters(reported, point);
+        }
         this.reported = point;
         tracker?.gps.sent(
           `${this.actor.id} ${reply.body.received_at}`,
@@ -255,7 +258,10 @@ export class Rider {
   }
 
   /** Resolves false when new work arrives before the destination. */
-  private async travel(to: Point, purpose: 'delivery' | 'reposition') {
+  private async travel(
+    to: Point,
+    purpose: 'delivery' | 'reposition' | 'patrol',
+  ) {
     const { clock, config, metrics } = this.world;
     const interrupted = this.changed.promise;
     const leg = createLeg(this.position, to, clock.now(), config.timeScale);
@@ -276,13 +282,18 @@ export class Rider {
 
   private async drive() {
     const { clock, config, metrics } = this.world;
+    const { patrolMeters } = config;
+    const cruise = patrolMeters
+      ? patrol(config.seed, this.actor.index, this.actor.home, patrolMeters)
+      : undefined;
     for (;;) {
       if (!this.work.size) {
-        // An idle rider waits for a moment, then returns to its own area.
+        // An idle rider waits for a moment, then returns to its own area. A
+        // patrolling one keeps cruising there until an offer is accepted.
         const { lat, lng } = this.position;
         const { home } = this.actor;
         const wake = this.changed.promise;
-        if (lat === home.lat && lng === home.lng) {
+        if (!cruise && lat === home.lat && lng === home.lng) {
           await Promise.race([wake, clock.stopped]);
           clock.check();
         } else if (
@@ -291,7 +302,10 @@ export class Rider {
             wake.then(() => false),
           ])
         )
-          if (!this.work.size) await this.travel(home, 'reposition');
+          if (!this.work.size)
+            await (cruise
+              ? this.travel(cruise(), 'patrol')
+              : this.travel(home, 'reposition'));
         continue;
       }
       const { revision } = this;
