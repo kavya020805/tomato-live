@@ -49,18 +49,10 @@ function json(value: string): unknown {
 }
 
 type Expectation =
-  | { status: 302 | 308; redirect: string }
+  | { status: 308; redirect: string }
   | {
       status: 200;
-      content:
-        | 'ok'
-        | 'ready'
-        | 'swagger'
-        | 'openapi'
-        | 'openapi-previous'
-        | 'page'
-        | 'js'
-        | 'css';
+      content: 'ok' | 'ready' | 'swagger' | 'openapi' | 'page' | 'js' | 'css';
     }
   | { status: 404; content: 'missing' };
 
@@ -139,12 +131,7 @@ function validate(
     return 'Invalid OpenAPI document';
   }
   const paths = record(document.paths);
-  const later = ['/api/admin/surge', '/api/demo', '/api/riders/{id}/route'];
-  const required = expectedOperations.filter(
-    ([path]) =>
-      expected.content !== 'openapi-previous' || !later.includes(path),
-  );
-  const missing = required.find(([path, method]) => {
+  const missing = expectedOperations.find(([path, method]) => {
     const operation = record(record(paths?.[path])?.[method]);
     return !Object.keys(record(operation?.responses) ?? {}).length;
   });
@@ -294,51 +281,40 @@ async function main() {
   const checkedAt = new Date();
   type Check = readonly [label: string, url: string, expected: Expectation];
   const page = { status: 200, content: 'page' } as const;
-  // Remove with the first release that serves the page at the root. Until then
-  // the previous layout, a redirect to /docs, is just as correct.
+  // The page names its own assets, so it comes first.
   const root = await checkEndpoint(production + '/', page);
-  const previous = root.status === 302;
   const checks: Check[] = [
     [
       'HTTP /ready',
       production.replace('https:', 'http:') + '/ready',
       { status: 308, redirect: production + '/ready' },
     ],
-    previous
-      ? [
-          'HTTPS / (previous layout)',
-          production + '/',
-          { status: 302, redirect: production + '/docs' },
-        ]
-      : ['HTTPS /', production + '/', page],
     ['/health', production + '/health', { status: 200, content: 'ok' }],
     ['/ready', production + '/ready', { status: 200, content: 'ready' }],
     ['/docs', production + '/docs', { status: 200, content: 'swagger' }],
     [
       '/docs/json',
       production + '/docs/json',
-      { status: 200, content: previous ? 'openapi-previous' : 'openapi' },
+      { status: 200, content: 'openapi' },
     ],
     [
       'API 404',
       production + '/api/monitor-missing-route',
       { status: 404, content: 'missing' },
     ],
+    ['/demo', production + '/demo', page],
+    ['/operations', production + '/operations', page],
+    ...(['js', 'css'] as const).map(
+      (kind) =>
+        [
+          `Page ${kind}`,
+          production + (root.assets?.[kind] ?? '/assets/missing'),
+          { status: 200, content: kind },
+        ] as const,
+    ),
   ];
-  if (!previous) {
-    checks.push(
-      ['/demo', production + '/demo', page],
-      ['/operations', production + '/operations', page],
-    );
-    for (const kind of ['js', 'css'] as const)
-      checks.push([
-        `Page ${kind}`,
-        production + (root.assets?.[kind] ?? '/assets/missing'),
-        { status: 200, content: kind },
-      ]);
-  }
-  const rows = [];
-  let leaf: string | undefined;
+  const rows = [{ label: 'HTTPS /', ...root }];
+  let leaf = root.leaf;
   for (const [label, url, expected] of checks) {
     const outcome = await checkEndpoint(url, expected);
     rows.push({ label, ...outcome });
