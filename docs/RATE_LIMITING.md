@@ -93,21 +93,21 @@ The table is `UNLOGGED`. Requests do not wait for a WAL flush. State survives AP
 
 Limits are provisional and live in one table in `policy.ts`. Each policy has its own allowance. There is no global limit.
 
-| Policy         | Routes                                      | Per minute | Burst | Subject | Reason for the burst                                             |
-| -------------- | ------------------------------------------- | ---------- | ----- | ------- | ---------------------------------------------------------------- |
-| `login`        | `POST /api/auth/login`                      | 10         | 10    | Address | Matches the previous local limit.                                |
-| `provision`    | `POST /api/eval/actors`                     | 30         | 30    | Address | One call creates all 410 actors. Leaves room for repeated runs.  |
-| `identity`     | `GET /api/auth/me`, `GET /api/actors/:id`   | 240        | 120   | Actor   | Cheap reads.                                                     |
-| `order_create` | `POST /api/orders`                          | 30         | 100   | Actor   | 100 simultaneous retries of one checkout must all get an answer. |
-| `order_read`   | `GET /api/orders/:id`                       | 240        | 120   | Actor   | Polling several orders each second.                              |
-| `order_status` | `POST /api/orders/:id/status`               | 600        | 600   | Actor   | One restaurant may receive all 300 orders and move each twice.   |
-| `location`     | `POST /api/riders/:id/location`             | 60         | 60    | Actor   | Five times the assessed rate of one ping per 5 seconds.          |
-| `offer_read`   | `GET /api/riders/:id/offers`                | 240        | 120   | Actor   | Polling up to four times each second.                            |
-| `offer_accept` | `POST /api/riders/:id/offers/:id/accept`    | 60         | 60    | Actor   | Capacity is small. Allows quick retries.                         |
-| `route_read`   | `GET /api/riders/:id/route`                 | 240        | 120   | Actor   | Same as offers.                                                  |
-| `tracking`     | `GET /api/orders/:id/track`                 | 20         | 20    | Actor   | New streams only. Allows reconnecting after a restart.           |
-| `support`      | `POST /api/support/ask`                     | 10         | 10    | Actor   | May lead to paid inference.                                      |
-| `admin`        | `GET /api/admin/delays`, `/api/admin/surge` | 60         | 60    | Actor   | Heavier aggregate reads.                                         |
+| Policy         | Routes                                      | Per minute | Burst | Subject | Reason for the burst                                               |
+| -------------- | ------------------------------------------- | ---------- | ----- | ------- | ------------------------------------------------------------------ |
+| `login`        | `POST /api/auth/login`                      | 10         | 10    | Address | Matches the previous local limit.                                  |
+| `provision`    | `POST /api/eval/actors`                     | 30         | 30    | Address | One call creates all 410 actors. Leaves room for repeated runs.    |
+| `identity`     | `GET /api/auth/me`, `GET /api/actors/:id`   | 240        | 120   | Actor   | Cheap reads.                                                       |
+| `order_create` | `POST /api/orders`                          | 30         | 100   | Actor   | 100 simultaneous retries of one checkout must all get an answer.   |
+| `order_read`   | `GET /api/orders/:id`                       | 240        | 120   | Actor   | Polling several orders each second.                                |
+| `order_status` | `POST /api/orders/:id/status`               | 600        | 600   | Actor   | One restaurant may receive all 300 orders and move each twice.     |
+| `location`     | `POST /api/riders/:id/location`             | 60         | 60    | Actor   | Five times the assessed rate of one ping per 5 seconds.            |
+| `offer_read`   | `GET /api/riders/:id/offers`                | 240        | 120   | Actor   | Polling up to four times each second.                              |
+| `offer_accept` | `POST /api/riders/:id/offers/:id/accept`    | 60         | 100   | Actor   | 100 simultaneous retries of one acceptance must all get an answer. |
+| `route_read`   | `GET /api/riders/:id/route`                 | 240        | 120   | Actor   | Same as offers.                                                    |
+| `tracking`     | `GET /api/orders/:id/track`                 | 20         | 20    | Actor   | New streams only. Allows reconnecting after a restart.             |
+| `support`      | `POST /api/support/ask`                     | 10         | 10    | Actor   | May lead to paid inference.                                        |
+| `admin`        | `GET /api/admin/delays`, `/api/admin/surge` | 60         | 60    | Actor   | Heavier aggregate reads.                                           |
 
 These are never limited: the signed payment webhook, `/health`, `/ready`, `/docs`, and the dispatch worker, which uses the database directly.
 

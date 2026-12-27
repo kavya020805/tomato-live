@@ -21,7 +21,8 @@ export const policies = {
   order_status: { ...actor, perMinute: 600, burst: 600 },
   location: { ...actor, perMinute: 60, burst: 60 },
   offer_read: { ...actor, perMinute: 240, burst: 120 },
-  offer_accept: { ...actor, perMinute: 60, burst: 60 },
+  // Like checkout, 100 simultaneous retries must all get their answer.
+  offer_accept: { ...actor, perMinute: 60, burst: 100 },
   route_read: { ...actor, perMinute: 240, burst: 120 },
   tracking: { ...actor, perMinute: 20, burst: 20 },
   support: { ...actor, perMinute: 10, burst: 10, unavailable: 'refuse' },
