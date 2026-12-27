@@ -1,11 +1,21 @@
 import { createServer } from 'node:http';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { checkEndpoint, validityResult } from './monitor-production.ts';
+import {
+  checkEndpoint,
+  pageAssets,
+  validityResult,
+} from './monitor-production.ts';
 
 let origin: string;
 let stalledRequests = 0;
+const page =
+  '<!doctype html><html><head>' +
+  '<script type="module" crossorigin src="/assets/index-G2bDc_u6.js"></script>' +
+  '<link rel="stylesheet" crossorigin href="/assets/index-DmbEUYhC.css">' +
+  '</head><body><div id="root"></div></body></html>';
 const server = createServer((request, response) => {
   const json = { 'content-type': 'application/json' };
+  const html = { 'content-type': 'text/html; charset=utf-8' };
   switch (request.url) {
     case '/ready':
       response.writeHead(200, json).end('{"status":"ready"}');
@@ -25,6 +35,30 @@ const server = createServer((request, response) => {
         .end(
           '{"openapi":"3.0.3","info":{"title":"Tomato Live API"},"paths":{"/api/actors/{id}":{"post":{"responses":{"200":{}}}}}}',
         );
+      break;
+    case '/page':
+      response.writeHead(200, html).end(page);
+      break;
+    case '/page-without-assets':
+      response.writeHead(200, html).end('<div id="root"></div>');
+      break;
+    case '/app.js':
+      response
+        .writeHead(200, { 'content-type': 'application/javascript' })
+        .end('export {};');
+      break;
+    case '/page-as-script.js':
+      response
+        .writeHead(200, { 'content-type': 'application/javascript' })
+        .end(page);
+      break;
+    case '/api/missing':
+      response
+        .writeHead(404, json)
+        .end('{"error":{"code":"NOT_FOUND","message":"Route not found."}}');
+      break;
+    case '/api/fallback':
+      response.writeHead(404, html).end(page);
       break;
     case '/redirect':
       response.writeHead(308, { location: '/wrong-target' }).end();
@@ -97,6 +131,46 @@ describe('production monitor', () => {
       result: 'Missing OpenAPI operation GET /api/actors/{id}',
       status: 200,
     });
+  });
+
+  it('accepts the application page and names its own assets', async () => {
+    const expected = { status: 200, content: 'page' } as const;
+    await expect(
+      checkEndpoint(origin + '/page', expected),
+    ).resolves.toMatchObject({ result: 'Pass', assets: pageAssets(page) });
+    expect(pageAssets(page)).toEqual({
+      js: '/assets/index-G2bDc_u6.js',
+      css: '/assets/index-DmbEUYhC.css',
+    });
+    for (const path of ['/page-without-assets', '/ready'])
+      await expect(
+        checkEndpoint(origin + path, expected),
+      ).resolves.toMatchObject({ result: 'Invalid application HTML' });
+  });
+
+  it.each([
+    ['/app.js', 'js', 'Pass'],
+    ['/app.js', 'css', 'Unexpected asset media type'],
+    ['/page', 'js', 'Unexpected asset media type'],
+    ['/page-as-script.js', 'js', 'Asset has no content'],
+  ] as const)('checks %s as %s', async (path, content, result) => {
+    await expect(
+      checkEndpoint(origin + path, { status: 200, content }),
+    ).resolves.toMatchObject({ result });
+  });
+
+  it('requires JSON errors from the API and never the page', async () => {
+    const expected = { status: 404, content: 'missing' } as const;
+    await expect(
+      checkEndpoint(origin + '/api/missing', expected),
+    ).resolves.toMatchObject({ result: 'Pass', status: 404 });
+    await expect(
+      checkEndpoint(origin + '/api/fallback', expected),
+    ).resolves.toMatchObject({ result: 'Expected JSON content type' });
+    // A fallback that answers 200 is caught by the status alone.
+    await expect(
+      checkEndpoint(origin + '/page', expected),
+    ).resolves.toMatchObject({ result: 'Expected HTTP 404' });
   });
 
   it('rejects an incorrect redirect without following it', async () => {

@@ -11,11 +11,14 @@ const transientCurlCodes = new Set([7, 18, 28, 52, 55, 56, 92]);
 const timeouts = { connectSeconds: 4, transferSeconds: 8, backoffMs: 1000 };
 
 // Public operations in docs/API_CONTRACT.md and the two service probes.
+// Extra operations are fine. A missing one breaks a client.
 const expectedOperations = [
   ['/api/actors/{id}', 'get'],
   ['/api/admin/delays', 'get'],
+  ['/api/admin/surge', 'get'],
   ['/api/auth/login', 'post'],
   ['/api/auth/me', 'get'],
+  ['/api/demo', 'get'],
   ['/api/eval/actors', 'post'],
   ['/api/orders', 'post'],
   ['/api/orders/{id}', 'get'],
@@ -25,6 +28,7 @@ const expectedOperations = [
   ['/api/riders/{id}/location', 'post'],
   ['/api/riders/{id}/offers', 'get'],
   ['/api/riders/{id}/offers/{offerId}/accept', 'post'],
+  ['/api/riders/{id}/route', 'get'],
   ['/api/support/ask', 'post'],
   ['/health', 'get'],
   ['/ready', 'get'],
@@ -46,7 +50,33 @@ function json(value: string): unknown {
 
 type Expectation =
   | { status: 302 | 308; redirect: string }
-  | { status: 200; content: 'ok' | 'ready' | 'swagger' | 'openapi' };
+  | {
+      status: 200;
+      content:
+        | 'ok'
+        | 'ready'
+        | 'swagger'
+        | 'openapi'
+        | 'openapi-previous'
+        | 'page'
+        | 'js'
+        | 'css';
+    }
+  | { status: 404; content: 'missing' };
+
+const mediaTypes = {
+  js: /^(application|text)\/javascript$/,
+  css: /^text\/css$/,
+};
+
+/** The script and the style sheet that the page itself names. */
+export function pageAssets(html: string) {
+  const find = (pattern: RegExp) => pattern.exec(html)?.[1];
+  return {
+    js: find(/<script [^>]*src="(\/assets\/[\w-]+(?:\.[\w-]+)*\.js)"/),
+    css: find(/<link [^>]*href="(\/assets\/[\w-]+(?:\.[\w-]+)*\.css)"/),
+  };
+}
 
 function validate(
   expected: Expectation,
@@ -65,6 +95,22 @@ function validate(
     .split(';')[0]
     ?.trim()
     .toLowerCase();
+  if (expected.content === 'js' || expected.content === 'css') {
+    if (!mediaType || !mediaTypes[expected.content].test(mediaType))
+      return 'Unexpected asset media type';
+    return body.trim() && !/^\s*<!doctype/i.test(body)
+      ? 'Pass'
+      : 'Asset has no content';
+  }
+  if (expected.content === 'page') {
+    const { js, css } = pageAssets(body);
+    return mediaType === 'text/html' &&
+      body.includes('<div id="root">') &&
+      js &&
+      css
+      ? 'Pass'
+      : 'Invalid application HTML';
+  }
   if (expected.content === 'swagger') {
     return mediaType === 'text/html' &&
       /id=["']swagger-ui["']/.test(body) &&
@@ -74,7 +120,13 @@ function validate(
   }
   if (mediaType !== 'application/json') return 'Expected JSON content type';
   const document = record(json(body));
-  if (expected.content !== 'openapi') {
+  // The page must never replace an answer of the API.
+  if (expected.content === 'missing') {
+    return record(document?.error)?.code === 'NOT_FOUND'
+      ? 'Pass'
+      : 'Invalid API error';
+  }
+  if (expected.content === 'ok' || expected.content === 'ready') {
     return document?.status === expected.content
       ? 'Pass'
       : 'Invalid probe response';
@@ -87,7 +139,12 @@ function validate(
     return 'Invalid OpenAPI document';
   }
   const paths = record(document.paths);
-  const missing = expectedOperations.find(([path, method]) => {
+  const later = ['/api/admin/surge', '/api/demo', '/api/riders/{id}/route'];
+  const required = expectedOperations.filter(
+    ([path]) =>
+      expected.content !== 'openapi-previous' || !later.includes(path),
+  );
+  const missing = required.find(([path, method]) => {
     const operation = record(record(paths?.[path])?.[method]);
     return !Object.keys(record(operation?.responses) ?? {}).length;
   });
@@ -179,6 +236,10 @@ export async function checkEndpoint(
         url.startsWith('https:') && !verified
           ? 'TLS verification result unavailable'
           : validate(expected, metadata, output.slice(0, boundary)),
+      assets:
+        'content' in expected && expected.content === 'page'
+          ? pageAssets(output.slice(0, boundary))
+          : undefined,
       leaf:
         verified && typeof certs === 'string'
           ? certs.match(
@@ -231,26 +292,51 @@ function certificateReport(leaf: string | undefined, ip: string, now: number) {
 
 async function main() {
   const checkedAt = new Date();
-  const checks = [
+  type Check = readonly [label: string, url: string, expected: Expectation];
+  const page = { status: 200, content: 'page' } as const;
+  // Remove with the first release that serves the page at the root. Until then
+  // the previous layout, a redirect to /docs, is just as correct.
+  const root = await checkEndpoint(production + '/', page);
+  const previous = root.status === 302;
+  const checks: Check[] = [
     [
       'HTTP /ready',
       production.replace('https:', 'http:') + '/ready',
       { status: 308, redirect: production + '/ready' },
     ],
-    [
-      'HTTPS /',
-      production + '/',
-      { status: 302, redirect: production + '/docs' },
-    ],
+    previous
+      ? [
+          'HTTPS / (previous layout)',
+          production + '/',
+          { status: 302, redirect: production + '/docs' },
+        ]
+      : ['HTTPS /', production + '/', page],
     ['/health', production + '/health', { status: 200, content: 'ok' }],
     ['/ready', production + '/ready', { status: 200, content: 'ready' }],
     ['/docs', production + '/docs', { status: 200, content: 'swagger' }],
     [
       '/docs/json',
       production + '/docs/json',
-      { status: 200, content: 'openapi' },
+      { status: 200, content: previous ? 'openapi-previous' : 'openapi' },
     ],
-  ] as const;
+    [
+      'API 404',
+      production + '/api/monitor-missing-route',
+      { status: 404, content: 'missing' },
+    ],
+  ];
+  if (!previous) {
+    checks.push(
+      ['/demo', production + '/demo', page],
+      ['/operations', production + '/operations', page],
+    );
+    for (const kind of ['js', 'css'] as const)
+      checks.push([
+        `Page ${kind}`,
+        production + (root.assets?.[kind] ?? '/assets/missing'),
+        { status: 200, content: kind },
+      ]);
+  }
   const rows = [];
   let leaf: string | undefined;
   for (const [label, url, expected] of checks) {
