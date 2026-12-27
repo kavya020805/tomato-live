@@ -1,8 +1,11 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { loadReplay } from './replay/load.ts';
 import { Player } from './replay/player.ts';
 import { findMoments, type Moments } from './replay/selectors.ts';
 import { ReplayError } from './replay/validate.ts';
+import { Demo } from './live/Demo.ts';
+import { useMode } from './mode.ts';
+import { ModeContext, TopBar } from './TopBar.tsx';
 import { BrandMark } from './ui/Brand.tsx';
 import { Workspace } from './Workspace.tsx';
 
@@ -15,6 +18,10 @@ type Loaded = {
 type State =
   { status: 'loading' } | { status: 'failed'; error: unknown } | Loaded;
 
+// The live views load only when someone opens them.
+const DemoView = lazy(() => import('./live/DemoView.tsx'));
+const OperationsView = lazy(() => import('./operations/OperationsView.tsx'));
+
 const titles: Record<ReplayError['code'], string> = {
   unreadable: 'The recording could not be read',
   wrong_schema: 'This is not a Tomato Live recording',
@@ -23,7 +30,7 @@ const titles: Record<ReplayError['code'], string> = {
   empty: 'The recording is empty',
 };
 
-export function App() {
+function Simulation() {
   const [attempt, setAttempt] = useState(0);
   const [state, setState] = useState<State>({ status: 'loading' });
 
@@ -82,5 +89,53 @@ export function App() {
         Try again
       </button>
     </main>
+  );
+}
+
+const pageTitles = {
+  simulation: 'Tomato Live',
+  demo: 'Live demo · Tomato Live',
+  operations: 'Operations · Tomato Live',
+};
+
+/**
+ * The recording and the live views share their look and nothing else. Leaving
+ * the live views stops their stream and their synthetic rider.
+ */
+export function App() {
+  const [mode, go] = useMode();
+  const [demo] = useState(() => new Demo());
+  const context = useMemo(() => ({ mode, go }), [mode, go]);
+  const live = mode !== 'simulation';
+
+  useEffect(() => {
+    document.title = pageTitles[mode];
+  }, [mode]);
+  useEffect(() => {
+    if (!live) return;
+    demo.resume();
+    return () => demo.suspend();
+  }, [demo, live]);
+
+  return (
+    <ModeContext value={context}>
+      {live ? (
+        <Suspense
+          fallback={
+            <div className="workspace">
+              <TopBar />
+            </div>
+          }
+        >
+          {mode === 'demo' ? (
+            <DemoView demo={demo} />
+          ) : (
+            <OperationsView demo={demo} />
+          )}
+        </Suspense>
+      ) : (
+        <Simulation />
+      )}
+    </ModeContext>
   );
 }

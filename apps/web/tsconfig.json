@@ -8,5 +8,5 @@
     "noEmit": true,
     "types": ["node", "vite/client"]
   },
-  "include": ["src", "e2e", "scripts", "*.config.ts"]
+  "include": ["src", "test", "e2e", "e2e-live", "scripts", "*.config.ts"]
 }

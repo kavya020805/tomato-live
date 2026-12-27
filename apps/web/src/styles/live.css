@@ -1,0 +1,641 @@
+/* The live views share the shell of the replay. This adds what only they have. */
+
+.live-strip .metric-value {
+  font-size: 17px;
+  line-height: 24px;
+}
+
+.live-strip .metric {
+  padding-block: 7px 8px;
+}
+
+.connection::before {
+  content: '';
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 8px;
+  border-radius: 50%;
+  background: var(--text-3);
+}
+
+.connection[data-connection='live']::before {
+  background: var(--success);
+}
+
+.connection[data-connection='connecting']::before,
+.connection[data-connection='reconnecting']::before {
+  background: var(--pickup);
+}
+
+/* The guide */
+
+.guide {
+  display: grid;
+  align-content: center;
+  gap: 12px;
+  min-height: 92px;
+}
+
+.phases {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.phases li {
+  padding-top: 7px;
+  border-top: 3px solid var(--line-strong);
+  color: var(--text-3);
+  font-size: 12.5px;
+  transition: border-color var(--settle);
+}
+
+.phases [data-state='done'] {
+  border-color: var(--success);
+  color: var(--text-2);
+}
+
+.phases [data-state='now'] {
+  border-color: var(--tomato);
+  color: var(--text);
+  font-weight: 600;
+}
+
+.guide-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+}
+
+.guide-text {
+  min-width: 0;
+}
+
+.guide-text h2 {
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.guide-text p {
+  max-width: 78ch;
+  color: var(--text-2);
+  text-wrap: pretty;
+}
+
+.guide[data-problem='true'] h2 {
+  color: #ff8a80;
+}
+
+.guide-actions {
+  display: flex;
+  flex: none;
+  gap: 8px;
+}
+
+.guide .button {
+  height: 38px;
+  padding: 0 14px;
+}
+
+.autoplay[aria-pressed='true'] {
+  border-color: var(--text-2);
+}
+
+/* Panels */
+
+.live .detail > section:empty {
+  display: none;
+}
+
+.story {
+  display: grid;
+  gap: 9px;
+}
+
+.story li {
+  display: grid;
+  grid-template-columns: 82px 1fr;
+}
+
+.story b {
+  font-weight: 600;
+}
+
+.story span {
+  color: var(--text-2);
+  text-wrap: pretty;
+}
+
+.section-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+}
+
+.section-links .link {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.order-choice {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.order-choice button {
+  height: 30px;
+  padding: 0 11px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  color: var(--text-2);
+}
+
+.order-choice button[aria-pressed='true'] {
+  border-color: var(--text-2);
+  background: var(--raised);
+  color: var(--text);
+}
+
+.shared-note {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 8px;
+}
+
+.timeline li {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-height: 32px;
+  color: var(--text-3);
+}
+
+.timeline li:not(:last-child)::after {
+  content: '';
+  position: absolute;
+  top: 25px;
+  bottom: -7px;
+  left: 8.5px;
+  width: 1.5px;
+  background: var(--line-strong);
+}
+
+.timeline-mark {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border: 1.5px solid var(--line-strong);
+  border-radius: 50%;
+}
+
+.timeline [data-state='done'] {
+  color: var(--text-2);
+}
+
+.timeline [data-state='done'] .timeline-mark {
+  border-color: var(--text-3);
+  color: var(--text-2);
+}
+
+.timeline [data-state='now'] {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.timeline [data-state='now'] .timeline-mark {
+  border-color: var(--tomato);
+  background: var(--tomato);
+  color: #16090a;
+}
+
+.timeline time {
+  margin-left: auto;
+  color: var(--text-2);
+  font-size: 12.5px;
+  font-weight: 400;
+}
+
+.panel-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ticket .panel-actions {
+  margin-top: 10px;
+}
+
+.confirm {
+  display: inline-flex;
+  gap: 6px;
+}
+
+.live .detail h3 > .stage {
+  font-size: 13px;
+}
+
+.offers li,
+.assignment {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 4px 0;
+}
+
+.offers + .section-note {
+  margin-top: 8px;
+}
+
+.assignment .stage {
+  display: flex;
+}
+
+/* Support */
+
+.suggestions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ask {
+  position: relative;
+  margin-top: 12px;
+}
+
+.ask input,
+.sign-in input {
+  width: 100%;
+  height: 38px;
+  padding: 0 44px 0 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--canvas);
+}
+
+.ask input::placeholder {
+  color: var(--text-3);
+}
+
+.ask .icon-button {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+}
+
+.ask-failed {
+  margin-top: 10px;
+  color: #ffa39b;
+  text-wrap: pretty;
+}
+
+.answers {
+  display: grid;
+  gap: 18px;
+}
+
+.question {
+  color: var(--text-2);
+}
+
+.answer {
+  margin-top: 3px;
+  font-size: 14px;
+  line-height: 21px;
+  text-wrap: pretty;
+}
+
+.answer-waiting {
+  color: var(--text-2);
+}
+
+.answer-source {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin-top: 6px;
+  color: var(--text-2);
+  font-size: 12.5px;
+}
+
+.answer-source > :first-child {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+/* The log */
+
+.log {
+  display: grid;
+  gap: 11px;
+}
+
+.log li {
+  display: grid;
+  grid-template-columns: 66px 1fr;
+}
+
+.log time {
+  color: var(--text-2);
+  font-size: 12.5px;
+}
+
+.log code {
+  display: block;
+  color: var(--text-3);
+  font: 11.5px/18px var(--mono);
+  overflow-wrap: anywhere;
+}
+
+.facts + .section-note,
+.log + .section-note {
+  margin-top: 8px;
+}
+
+section > .section-note + .button {
+  margin-top: 4px;
+}
+
+/* Operations */
+
+.freshness {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text-2);
+  font-size: 12.5px;
+  font-weight: 400;
+}
+
+.freshness[data-old='true'] {
+  color: var(--pickup);
+}
+
+.sign-in {
+  display: grid;
+  gap: 10px;
+}
+
+.sign-in label {
+  display: grid;
+  gap: 4px;
+  color: var(--text-2);
+}
+
+.sign-in input {
+  padding-right: 12px;
+  color: var(--text);
+}
+
+.swatch {
+  --swatch: var(--text-2);
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border: 1.5px solid var(--swatch);
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--swatch) 26%, transparent);
+}
+
+.swatch[data-level='ELEVATED'] {
+  --swatch: var(--delivery);
+}
+.swatch[data-level='HIGH'] {
+  --swatch: var(--pickup);
+}
+.swatch[data-level='CRITICAL'] {
+  --swatch: var(--tomato);
+}
+
+.pressure-key {
+  width: 262px;
+}
+
+.zones {
+  margin: 0 -14px;
+}
+
+.zones li {
+  border-top: 1px solid var(--line);
+}
+
+.zones button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 46px;
+  padding: 0 14px;
+  text-align: left;
+}
+
+.zones button:hover {
+  background: var(--hover);
+}
+
+.zones button:focus-visible {
+  outline-offset: -2px;
+}
+
+.zones b {
+  margin-right: 4px;
+  font-weight: 600;
+}
+
+.zones button > :last-child {
+  margin-left: auto;
+  color: var(--text-2);
+}
+
+.zones .facts {
+  padding: 4px 14px 14px 38px;
+}
+
+.bars {
+  display: grid;
+  gap: 10px;
+}
+
+.bars li {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 5px 12px;
+}
+
+.bars i {
+  grid-column: 1 / -1;
+  height: 5px;
+  border-radius: 2px;
+  background: var(--text-3);
+}
+
+.delays li + li {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+.delays p {
+  color: var(--text-2);
+}
+
+.delays p:first-child {
+  display: flex;
+  gap: 10px;
+  color: var(--text);
+}
+
+.delays b {
+  margin-left: auto;
+  color: var(--text-2);
+  font-weight: 500;
+}
+
+.delays [data-delayed='true'] b {
+  color: var(--pickup);
+}
+
+.delays .delay-action {
+  color: var(--text);
+}
+
+.probe::before {
+  content: '';
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 7px;
+  border-radius: 50%;
+  background: var(--text-3);
+}
+
+.probe[data-state='true']::before {
+  background: var(--success);
+}
+
+.probe[data-state='false']::before {
+  background: var(--tomato);
+}
+
+@media (pointer: coarse) {
+  .ask input,
+  .sign-in input {
+    height: 46px;
+    font-size: 16px;
+  }
+
+  .ask .icon-button {
+    top: 1px;
+    right: 1px;
+  }
+
+  .order-choice button {
+    height: 44px;
+  }
+
+  .guide .button {
+    height: 44px;
+  }
+}
+
+@media (max-width: 899px) {
+  .workspace.live {
+    --dock: 164px;
+  }
+
+  /* Operations has no guide, so its sheet starts at the edge. */
+  .workspace.live:not(:has(.guide)) {
+    --dock: 0px;
+  }
+
+  .workspace.live .inspector {
+    height: min(50dvh, 560px);
+  }
+
+  .live-strip dl {
+    padding-right: 0;
+  }
+
+  .guide {
+    align-content: start;
+    gap: 8px;
+  }
+}
+
+@media (max-width: 640px) {
+  .workspace.live {
+    --dock: 150px;
+  }
+
+  .live-strip .metric-value {
+    font-size: 15px;
+  }
+
+  .live-strip .metric:nth-child(n + 4) {
+    display: none;
+  }
+
+  .phases {
+    gap: 4px;
+  }
+
+  .phases li {
+    padding: 0;
+    font-size: 0;
+  }
+
+  .guide-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    justify-content: stretch;
+    gap: 8px;
+  }
+
+  .guide-text {
+    min-height: 58px;
+  }
+
+  .guide-text h2 {
+    font-size: 15px;
+  }
+
+  .guide-text p {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    line-height: 18px;
+  }
+
+  /* Without a progress line there is room for the whole explanation. */
+  .guide:not(:has(.phases)) .guide-text p {
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
+  }
+
+  .guide-actions .button {
+    flex: 1;
+    justify-content: center;
+  }
+
+  .live .tabs {
+    justify-content: space-between;
+    gap: 4px;
+  }
+
+  .live .tabs button {
+    height: 44px;
+  }
+}

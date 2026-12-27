@@ -9,6 +9,7 @@ import './styles/map.css';
 import './styles/playback.css';
 import './styles/inspector.css';
 import './styles/results.css';
+import './styles/live.css';
 import { App } from './App.tsx';
 
 createRoot(document.getElementById('root')!).render(
